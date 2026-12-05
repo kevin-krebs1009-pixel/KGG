@@ -169,6 +169,11 @@ td.grp{background:var(--sunk);font-family:var(--f-display);font-weight:600;color
 .modal[hidden]{display:none!important}
 .cat-sk{max-width:300px;min-height:40px}.cat-sk svg,.cat-sk-prev svg,.bx-sk svg{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:8px}
 .cat-sk-prev{max-width:360px}.bx-sk{margin:6px 0 2px;max-width:340px}
+.bx-in.zug{grid-template-columns:minmax(0,1.5fr) minmax(0,.8fr) minmax(0,.6fr) minmax(0,.8fr)}
+.zkg{font-size:12px;font-weight:700;color:var(--accent);text-transform:none;letter-spacing:0}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;min-height:44px}.seg button{flex:1;border:0;background:var(--surface);color:var(--ink);font:700 16px var(--f-body);min-width:0;cursor:pointer}.seg button+button{border-left:1px solid var(--line)}.seg button.on{background:var(--accent);color:var(--accent-ink)}
+.ztag{color:var(--accent);font-weight:700}.zwarn{background:var(--warn-soft);color:var(--warn);border-radius:8px;padding:8px 10px;margin:6px 0;font-size:14px}.zcell{display:flex;gap:4px;margin-top:4px}.zcell .numin{min-width:0}
+.zuggrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}.zugdev{border:1px solid var(--line);border-radius:10px;padding:10px}.ztab td,.ztab th{padding:3px 8px}.ztab .numin{width:90px}
 .setwrap{display:flex;gap:6px;align-items:center}.setwrap input{flex:1;min-width:0}.setcfg{flex:none}
 .felder{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
 .modal-box{background:var(--surface);color:var(--ink);border-radius:14px;padding:18px;width:min(720px,100%);max-height:100%;overflow:auto;display:flex;flex-direction:column;gap:14px}
@@ -14115,6 +14120,26 @@ function kiFor(p, ex){ return activeKI(p).filter(k=>kiMatches(k,ex)); }
 function kiAffected(k, exs){ return (exs||[]).filter(x=>(x.name||"").trim() && kiMatches(k,x)).map(x=>x.name.trim()); }
 function capFor(p, ex){ const c=kiFor(p,ex).map(k=>num(k.maxKg)).filter(x=>!isNaN(x)&&x>=0); return c.length?Math.min(...c):null; }
 function kiText(k){ return [(k.text||"").trim(), String(k.maxKg??"").trim()!==""?`max. ${fmtKg(num(k.maxKg))} kg`:"", (k.gelenk||"").trim()?`Gelenk: ${k.gelenk}${k.seite?" "+k.seite:""}`:((k.ex||"").trim()?`bei ${k.ex.trim()}`:"alle Gelenke"), k.bis?`bis ${fmtDate(k.bis)}`:"unbefristet"].filter(Boolean).join(" · "); }
+/* ---- Zugapparate: Steckplatte (Stufe 1–20) und Anzahl Seile -> kg ---- */
+const ZUG_DEF={explosiv:{name:"Zugapparat Explosiv (Kabelzug)", n:20, k1:4, k2:2}, vertikal:{name:"Zugapparat Vertikal (Latzug)", n:20, k1:3.5, k2:1.75}};
+function zugDev(ex){ const n=(ex?.name||"").toLowerCase(); if(!n) return null;
+  if(/kabelzug|zugapparat explosiv|beckengurt|handschlaufe|fußschlaufe/.test(n) && !/latzug/.test(n)) return "explosiv";
+  if(/latzug|zugapparat vertikal/.test(n)) return "vertikal";
+  const c=catFind(ex.name); if(c && geraetOf(c)==="Kabelzug") return /zugapparat vertikal/i.test(c.name)?"vertikal":"explosiv";
+  if(/zugapparat/.test(n)) return "explosiv"; return null; }
+function zugCfg(dev){ const d=ZUG_DEF[dev], z=S.settings?.zug?.[dev]||{}; const n=Math.max(1,Math.min(40,Math.round(Number(z.n)||d.n)));
+  const col=(arr,k)=>Array.from({length:n},(_,i)=>{ const v=Array.isArray(arr)?Number(String(arr[i]??"").replace(",",".")):NaN; return !isNaN(v)&&v>0?v:Math.round(k*(i+1)*10)/10; });
+  return {n, s1:col(z.s1,Number(z.k1)||d.k1), s2:col(z.s2,Number(z.k2)||d.k2), checked:!!z.checked}; }
+function seileOf(r,ex){ const v=Number(r?.seile||ex?.seile||1); return v===2?2:1; }
+function stufeKg(dev,seile,st){ const c=zugCfg(dev), i=Math.round(Number(st)); if(!i||i<1) return null; return (seile===2?c.s2:c.s1)[Math.min(i,c.n)-1]; }
+function kgToStufe(dev,seile,kg,cap){ const c=zugCfg(dev), t=seile===2?c.s2:c.s1; kg=Number(kg); if(isNaN(kg)||kg<=0) return null;
+  let best=null, bd=1e9; t.forEach((v,i)=>{ if(cap!=null && v>cap+1e-9) return; const d=Math.abs(v-kg); if(d<bd-1e-9){ bd=d; best=i+1; } });
+  return best ?? 1; }
+function seilTxt(n){ return n===2?"2 Seile":"1 Seil"; }
+function zugTxt(ex, kg, seile, cap){ const dev=zugDev(ex); if(!dev||kg==null||kg==="") return ""; const st=kgToStufe(dev,seile,num(kg),cap); return st?`Stufe ${st} · ${seilTxt(seile)}`:""; }
+/* setzt Stufe/kg einer Zeile passend zu r.kg (auf die nächste Stufe gerundet) */
+function syncZug(r, p, ex){ const dev=zugDev(ex); if(!dev||!r) return; r.seile=seileOf(r,ex); const kg=num(r.kg); if(isNaN(kg)||kg<=0){ r.stufe=r.stufe||""; return; }
+  const st=kgToStufe(dev,r.seile,kg,capFor(p,ex)); r.stufe=String(st); r.kg=fmtKg(stufeKg(dev,r.seile,st)); }
 function capAttr(p, ex){ const cap=capFor(p,ex); if(cap==null) return ""; const why=kiFor(p,ex).filter(k=>String(k.maxKg??"").trim()!=="").map(k=>(k.text||"").trim()).filter(Boolean).join(", "); return `data-cap="${cap}" data-capmsg="${esc(why)}"`; }
 function kiBanner(p, compact){ const a=activeKI(p); if(!a.length) return ""; const exs=p.exercises||p.exs||[];
   return `<div class="ki-banner${compact?" compact":""}" role="note"><b>Kontraindikationen</b><ul>${a.map(k=>{ const af=(k.gelenk||k.ex)?kiAffected(k,exs):[]; return `<li>${esc(kiText(k))}${af.length?`<span class="ki-af"> → betrifft: ${esc(af.join(", "))}</span>`:""}</li>`; }).join("")}</ul></div>`; }
@@ -14376,6 +14401,18 @@ function staffFormHtml(f, label){
     </div>
     <div class="bar"><button type="button" class="btn primary" id="staffSave" ${S.canWrite?"":"disabled"}>${label}</button>${S.staff.length?`<button type="button" class="btn" id="staffCancel">Abbrechen</button>`:""}</div>`;
 }
+function zugSettingsHtml(){
+  const ed=S.zugEdit;
+  const cards=Object.keys(ZUG_DEF).map(dev=>{ const c=zugCfg(dev), d=ZUG_DEF[dev], open=ed&&ed.dev===dev, src=open?ed:c;
+    const rows=Array.from({length:src.n},(_,i)=>`<tr><td class="num"><b>${i+1}</b></td>${open?`<td><input class="numin sm" inputmode="decimal" data-zs="1:${i}" value="${esc(fmtKg(src.s1[i]))}" aria-label="Stufe ${i+1}, 1 Seil, kg"></td><td><input class="numin sm" inputmode="decimal" data-zs="2:${i}" value="${esc(fmtKg(src.s2[i]))}" aria-label="Stufe ${i+1}, 2 Seile, kg"></td>`:`<td class="num">${fmtKg(src.s1[i])} kg</td><td class="num">${fmtKg(src.s2[i])} kg</td>`}</tr>`).join("");
+    return `<div class="zugdev"><div class="card-head"><h3>${esc(d.name)}</h3>${open?"":`<button class="btn small" type="button" data-zedit="${dev}" ${isAdmin()?"":"disabled title=\"Nur Admin\""}>Bearbeiten</button>`}</div>
+      ${c.checked?"":`<p class="zwarn">Noch Schätzwerte (${fmtKg(d.k1)} kg pro Stufe mit 1 Seil, ${fmtKg(d.k2)} kg mit 2 Seilen). Bitte einmal mit einer Kofferwaage nachmessen und eintragen.</p>`}
+      ${open?`<div class="bar"><label class="mini">Anzahl Stufen<input class="numin sm" inputmode="numeric" id="zN" value="${src.n}"></label><label class="mini">kg je Stufe (1 Seil)<input class="numin sm" inputmode="decimal" id="zK1" placeholder="z. B. 4"></label><label class="mini">kg je Stufe (2 Seile)<input class="numin sm" inputmode="decimal" id="zK2" placeholder="z. B. 2"></label><button class="btn small" type="button" id="zFill">Gleichmäßig ausfüllen</button></div>`:""}
+      <details ${open?"open":""}><summary>Tabelle anzeigen (${src.n} Stufen)</summary><div class="tbl-wrap"><table class="ztab"><thead><tr><th>Stufe</th><th>1 Seil</th><th>2 Seile</th></tr></thead><tbody>${rows}</tbody></table></div></details>
+      ${open?`<div class="bar"><button class="btn primary" type="button" id="zSave">Speichern</button><button class="btn" type="button" id="zCancel">Abbrechen</button></div>`:""}</div>`; }).join("");
+  return `<section class="panel card"><h2>Zugapparate: Stufe → kg</h2>
+    <p class="note">Auf den Steckplatten stehen nur die Stufen 1–20. Hier steht, wie viel kg eine Stufe ist, mit einem oder mit beiden Seilen. Die App rechnet damit Trainingsgewicht und 1RM in Stufen um und zeigt bei Kabelzug- und Latzug-Übungen immer Stufe und Seile an.</p>
+    <div class="zuggrid">${cards}</div></section>`; }
 function renderPraxis(){
   const team=S.staff.map(s=>{ const edit=S.staffEdit===s.id;
     return `<div class="cat-item"><div><b>${esc(s.kuerzel)}</b> · ${esc(s.name)}${s.admin?`<span class="tag">Admin</span>`:""}${s.id===S.me?.id?`<span class="tag">angemeldet</span>`:""}</div>
@@ -14397,6 +14434,7 @@ function renderPraxis(){
     <div class="bar"><button class="btn primary" type="button" id="setPtSave" ${S.canWrite?"":"disabled"}>Speichern</button><button class="btn" type="button" id="setPtTest">Formular testen</button></div>
     <p class="note">Hier steht, wo die Patienten das Formular öffnen. Leer lassen = ${kmode()==="claude"?"Claude-Formular „Mein KGG-Training“ (muss mit „Jeder mit dem Link“ geteilt sein)":"Formular, das bei dieser App mitgeliefert wird"}. Wenn ihr die Datei „patient.html“ selbst online stellt (z. B. GitHub Pages oder Netlify), hier deren Adresse eintragen. Patienten brauchen dann kein Claude-Konto. Das Formular selbst enthält keine Daten.</p>
   </section>`:""}
+  ${zugSettingsHtml()}
   <section class="panel card">
     <h2>Datensicherung</h2>
     <div class="bar"><button class="btn primary" type="button" id="exportBtn">Sicherung herunterladen</button>
@@ -14449,6 +14487,26 @@ function addToBoard(pid){
   if(S.board.length>=BOARD_MAX){ toast(`Maximal ${BOARD_MAX} Patienten gleichzeitig. Bitte erst einen abschließen (✕).`); return false; }
   S.board.push({pid, sess:null, dirty:false, savedAt:null}); storeBoard(); return true;
 }
+function zugInputs(p,ex,r,pid,base){ const dev=zugDev(ex), cfg=zugCfg(dev), se=seileOf(r,ex);
+  return `<div class="bx-in zug">
+    <div class="mini">Stufe 1–${cfg.n}<div class="step">
+      <button type="button" class="stepb" data-zstep="-1" data-bp="${pid}" data-bx="${ex.id}" aria-label="Eine Stufe weniger">−</button>
+      <input class="bi" type="text" inputmode="numeric" autocomplete="off" data-bk="stufe" data-bp="${pid}" data-bx="${ex.id}" id="${base}-st" value="${esc(r.stufe??"")}" aria-label="Stufe auf der Platte ${esc(ex.name)}">
+      <button type="button" class="stepb" data-zstep="1" data-bp="${pid}" data-bx="${ex.id}" aria-label="Eine Stufe mehr">+</button></div>
+      <span class="zkg" id="${base}-zkg">${r.kg!==""&&r.kg!=null?"= "+esc(r.kg)+" kg":"&nbsp;"}</span><input type="hidden" id="${base}-kg" value="${esc(r.kg)}"></div>
+    <div class="mini">Seile<div class="seg" role="group" aria-label="Anzahl Seile">${[1,2].map(n=>`<button type="button" class="${se===n?"on":""}" data-bseile="${pid}:${ex.id}:${n}" aria-pressed="${se===n}">${n}</button>`).join("")}</div></div>
+    <div class="mini">Sätze<input class="bi" type="text" inputmode="numeric" autocomplete="off" data-bk="sets" data-bp="${pid}" data-bx="${ex.id}" id="${base}-sets" value="${esc(r.sets)}" aria-label="Sätze ${esc(ex.name)}"></div>
+    <div class="mini">Wdh.<input class="bi" type="text" autocomplete="off" data-bk="reps" data-bp="${pid}" data-bx="${ex.id}" id="${base}-reps" value="${esc(r.reps)}" aria-label="Wiederholungen ${esc(ex.name)}"></div>
+  </div>`; }
+function zugApplyStufe(pid, exId, st){ const sl=slotOf(pid), p=S.patients.find(x=>x.id===pid), ex=p?.exercises?.find(x=>x.id===exId), r=sl?.sess?.rows[exId]; if(!r||!ex) return;
+  const dev=zugDev(ex), cfg=zugCfg(dev), se=seileOf(r,ex); let n=Math.round(num(st));
+  if(isNaN(n)||n<1){ r.stufe=String(st??"").trim()===""?"":r.stufe; r.kg=r.stufe===""?"":r.kg; }
+  else { n=Math.min(n,cfg.n); const cap=capFor(p,ex); let kg=stufeKg(dev,se,n);
+    if(cap!=null && kg>cap){ const mx=kgToStufe(dev,se,cap,cap); n=mx; kg=stufeKg(dev,se,n); toast(`Höchstens Stufe ${n} (${fmtKg(kg)} kg) – Kontraindikation max. ${fmtKg(cap)} kg.`); }
+    r.stufe=String(n); r.kg=fmtKg(kg); }
+  r.seile=se; r.touched=true; sl.dirty=true;
+  const base=`b-${pid}-${exId}`, si=$(base+"-st"), zk=$(base+"-zkg"), ki=$(base+"-kg");
+  if(si && document.activeElement!==si) si.value=r.stufe; if(zk) zk.innerHTML=r.kg!==""?"= "+esc(r.kg)+" kg":"&nbsp;"; if(ki) ki.value=r.kg; }
 function boardColumn(slot){
   const p=S.patients.find(x=>x.id===slot.pid); if(!p) return "";
   const ss=prepSess(slot, p), d=patientDue(p);
@@ -14461,8 +14519,8 @@ function boardColumn(slot){
         <div class="bx-tools"><button type="button" class="editb mvb" data-bmv="${ex.id}" data-bp="${pid}" data-dir="-1" aria-label="${esc(ex.name)} nach oben" title="Nach oben" ${ni===0?"disabled":""}>↑</button><button type="button" class="editb mvb" data-bmv="${ex.id}" data-bp="${pid}" data-dir="1" aria-label="${esc(ex.name)} nach unten" title="Nach unten" ${ni===named.length-1?"disabled":""}>↓</button>
         <button type="button" class="editb" data-bsk="${pid}:${ex.id}" aria-label="Skizze ${esc(ex.name)}" title="Skizze zur Ausführung" aria-pressed="${S.skOpen?.[pid+":"+ex.id]?"true":"false"}">👁</button><button type="button" class="editb" data-beopen="${ex.id}" data-bp="${pid}" aria-label="${esc(ex.name)} ändern">Ändern</button></div></div>
       ${S.skOpen?.[pid+":"+ex.id]?`<div class="bx-sk">${exSketch(ex.name)}</div>`:""}
-      <div class="bx-meta">Vorgabe: ${c.wtxt!=null?`<b>${c.wtxt} kg</b>`:(c.ph?.noWeight?"":"–")}${c.ph?`${c.wtxt!=null||!c.ph.noWeight?" · ":""}${c.ph.sets} × ${c.ph.reps}`:""}${c.pause&&c.pause!=="–"?` · <button type="button" class="pausebtn" data-ptimer="${pid}:${ex.id}" title="Pausen-Timer starten">⏱ Pause ${esc(c.pause)}</button>`:""}${c.ph?` · <span class="phtag">${esc(c.ph.name)}</span>`:""}${c.cap!=null?` · <span class="kitag">max. ${fmtKg(c.cap)} kg (KI)</span>`:""}${exJoints(ex)==null&&activeKI(p).some(k=>(k.gelenk||"").trim())?` · <span class="kitag">Gelenke unbekannt, KI gilt vorsichtshalber</span>`:""}${ex.setting?` · ${esc(ex.setting)}`:""}</div>
-      ${isCardio(ex)?`<div class="bx-cardio">${cardioFields(ex).map(f=>`<div class="mini">${CF[f].l}<input class="bi" type="text" inputmode="decimal" autocomplete="off" data-bk="c:${f}" data-bp="${pid}" data-bx="${ex.id}" id="${base}-c-${f}" value="${esc(rowVal(r,"c:"+f))}" aria-label="${CF[f].l} ${esc(ex.name)}"></div>`).join("")}</div>`:`<div class="bx-in">
+      <div class="bx-meta">Vorgabe: ${c.wtxt!=null?`<b>${c.wtxt} kg</b>${zugDev(ex)?` <span class="ztag">${esc(c.steps?c.steps.map(w=>"St. "+kgToStufe(zugDev(ex),seileOf(r,ex),w,c.cap)).join("/")+" · "+seilTxt(seileOf(r,ex)):zugTxt(ex,c.weight,seileOf(r,ex),c.cap))}</span>`:""}`:(c.ph?.noWeight?"":"–")}${c.ph?`${c.wtxt!=null||!c.ph.noWeight?" · ":""}${c.ph.sets} × ${c.ph.reps}`:""}${c.pause&&c.pause!=="–"?` · <button type="button" class="pausebtn" data-ptimer="${pid}:${ex.id}" title="Pausen-Timer starten">⏱ Pause ${esc(c.pause)}</button>`:""}${c.ph?` · <span class="phtag">${esc(c.ph.name)}</span>`:""}${c.cap!=null?` · <span class="kitag">max. ${fmtKg(c.cap)} kg (KI)</span>`:""}${exJoints(ex)==null&&activeKI(p).some(k=>(k.gelenk||"").trim())?` · <span class="kitag">Gelenke unbekannt, KI gilt vorsichtshalber</span>`:""}${ex.setting?` · ${esc(ex.setting)}`:""}</div>
+      ${isCardio(ex)?`<div class="bx-cardio">${cardioFields(ex).map(f=>`<div class="mini">${CF[f].l}<input class="bi" type="text" inputmode="decimal" autocomplete="off" data-bk="c:${f}" data-bp="${pid}" data-bx="${ex.id}" id="${base}-c-${f}" value="${esc(rowVal(r,"c:"+f))}" aria-label="${CF[f].l} ${esc(ex.name)}"></div>`).join("")}</div>`:zugDev(ex)?zugInputs(p,ex,r,pid,base):`<div class="bx-in">
         <div class="mini">Gewicht kg<div class="step">
           <button type="button" class="stepb" data-step="-2.5" data-bp="${pid}" data-bx="${ex.id}" aria-label="2,5 kg weniger">−</button>
           <input class="bi" type="text" inputmode="decimal" autocomplete="off" data-bk="kg" data-bp="${pid}" data-bx="${ex.id}" id="${base}-kg" ${capAttr(p,ex)} value="${esc(r.kg)}" aria-label="Gewicht ${esc(ex.name)}">
@@ -14690,7 +14748,11 @@ function buildPayload(p, slot, token){
       return {n:ex.name, t:cardioType(ex), f:cardioFields(ex), p:pre, h:hist.map(o=>[o.d.slice(5), o.it.cardio?.[main]??null]), ...exInfo(ex)}; }
     const o={n:ex.name, t:"k", g:c.wtxt||"", r:c.ph?`${c.ph.sets} × ${c.ph.reps}${c.pause&&c.pause!=="–"?" · Pause "+c.pause:""}`:"", k:r.kg, s:String(setCount(r,c)||""), w:r.reps, h:hist.map(o=>[o.d.slice(5), o.it.kg]), m:c.h.slice(-4).map(t=>[t.date.slice(5), t.v])};
     const ps=parsePause(c.pause); if(ps) o.ps=ps; if(c.steps) o.st=c.steps;
-    if(c.cap!=null) o.c=c.cap; Object.assign(o, exInfo(ex)); return o; });
+    if(c.cap!=null) o.c=c.cap;
+    const dev=zugDev(ex); if(dev){ const se=seileOf(r,ex), toSt=w=>w==null||w===""||isNaN(num(w))?"":kgToStufe(dev,se,num(w),c.cap);
+      o.z=se; o.zn=zugCfg(dev).n; o.g=c.steps?c.steps.map(toSt).join("/"):(c.weight!=null?String(toSt(c.weight)):""); o.k=r.stufe||toSt(r.kg)||""; if(c.steps) o.st=c.steps.map(toSt);
+      o.h=hist.map(h=>[h.d.slice(5), h.it.stufe ?? (h.it.kg!=null?toSt(h.it.kg):null)]); if(c.cap!=null) o.c=kgToStufe(dev,se,c.cap,c.cap); }
+    Object.assign(o, exInfo(ex)); return o; });
   const ret = (kmode()!=="claude" && /^https?:$/.test(location.protocol)) ? location.origin+location.pathname : null;
   return {payload:{v:1, s:token, d:today(), pr:PRAXIS, x, ...(ret?{r:ret}:{})}, ids:named.map(e=>e.id)};
 }
@@ -14801,6 +14863,9 @@ async function applyResult(txt){
   for(const e of (o.e||[])){ const exId=slot.qr.ids[e[0]], ex=(p.exercises||[]).find(x=>x.id===exId), r=ss.rows[exId]; if(!ex||!r) continue;
     r.done=!!e[1]; r.touched=true;
     if(e.length===3 && e[2] && typeof e[2]==="object"){ const c={}; for(const [k,v] of Object.entries(e[2])) if(cardioFields(ex).includes(k)) c[k]=String(v); r.cardio=c; }
+    else if(zugDev(ex)){ const dev=zugDev(ex), se=seileOf(r,ex), cap=capFor(p,ex); let st=Math.round(num(e[2])); r.seile=se;
+      if(isNaN(st)||st<1){ r.stufe=""; r.kg=""; } else { st=Math.min(st,zugCfg(dev).n); let kg=stufeKg(dev,se,st); if(cap!=null&&kg>cap){ st=kgToStufe(dev,se,cap,cap); kg=stufeKg(dev,se,st); clamped.push(ex.name); } r.stufe=String(st); r.kg=fmtKg(kg); }
+      r.sets=String(e[3]??""); r.reps=String(e[4]??""); }
     else { let kg=num(e[2]); const cap=capFor(p,ex); if(cap!=null && !isNaN(kg) && kg>cap){ kg=cap; clamped.push(ex.name); } r.kg=isNaN(kg)?"":fmtKg(kg); r.sets=String(e[3]??""); r.reps=String(e[4]??""); } }
   ss.rpe=o.b??""; ss.nrs=o.z??""; ss.note=String(o.n??"").slice(0,300);
   slot.dirty=true; slot.fromPatient=new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"}); slot.clampedNames=clamped;
@@ -14835,7 +14900,9 @@ async function saveBoardSession(pid){
   const fromPt=!!slot.fromPatient;
   const sessions=(p.sessions||[]).concat({id:"s-"+uid(), date, at:updatedAt, by:S.me?.kuerzel||"", ...(fromPt?{src:"patient"}:{}), items, rpe:ss.rpe, nrs:ss.nrs, note:(ss.note||"").trim()});
   try{
-    await S.db.collection("patients").doc(pid).update({sessions, ...(p.qrPending?{qrPending:null}:{}), log:withLog(p.log,`Training vom ${fmtDate(date)} eingetragen${fromPt?" (Patienteneingabe per QR, geprüft)":""}`), updatedAt});
+    const seilChg=(p.exercises||[]).some(ex=>{ const it=items.find(i=>i.exId===ex.id); return it&&it.seile&&it.seile!==(ex.seile||1); });
+    const exUpd=seilChg?{exercises:(p.exercises||[]).map(ex=>{ const it=items.find(i=>i.exId===ex.id); return it&&it.seile&&it.seile!==(ex.seile||1)?{...ex, seile:it.seile}:ex; })}:{};
+    await S.db.collection("patients").doc(pid).update({sessions, ...exUpd, ...(p.qrPending?{qrPending:null}:{}), log:withLog(p.log,`Training vom ${fmtDate(date)} eingetragen${fromPt?" (Patienteneingabe per QR, geprüft)":""}`), updatedAt});
     for(const k of [...TIMERS.keys()]) if(k.startsWith(pid+":")) TIMERS.delete(k);
     slot.sess=null; slot.dirty=false; slot.qr=null; slot.fromPatient=null; slot.clampedNames=null; storeBoard(); slot.savedAt=new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"});
     S.board=S.board.filter(s=>s.pid!==pid); storeBoard(); S.lastDone={pid, name:p.nachname||p.nr};
@@ -14968,7 +15035,9 @@ function sessDefaults(p, ex){
   const c=calc(p,ex), first=s=>{ const m=String(s||"").match(/\d+/); return m?m[0]:""; };
   const last=c.weight==null?lastSessItem(p,ex.id):null;
   const kg = c.steps ? fmtKg(c.steps[0]) : c.weight!=null ? fmtKg(c.weight) : (!c.ph?.noWeight && last && last.kg!=null ? fmtKg(last.kg) : "");
-  return {kg, sets: c.ph?first(c.ph.sets):"", reps: c.ph?(c.ph.scheme?c.ph.reps:first(c.ph.reps)):"", done:true, touched:false};
+  const row={kg, sets: c.ph?first(c.ph.sets):"", reps: c.ph?(c.ph.scheme?c.ph.reps:first(c.ph.reps)):"", done:true, touched:false};
+  if(zugDev(ex)){ const li=lastSessItem(p,ex.id); row.seile=ex.seile||li?.seile||1; if(kg) syncZug(row,p,ex); else if(li?.stufe){ row.stufe=String(li.stufe); row.kg=fmtKg(stufeKg(zugDev(ex),row.seile,li.stufe)); } }
+  return row;
 }
 function prepSess(holder, p){
   if(!holder.sess || holder.sess.pid!==p.id) holder.sess={pid:p.id, date:today(), rows:{}, rpe:"", nrs:"", note:""};
@@ -14988,15 +15057,15 @@ function buildItems(p, ss){
   return (p.exercises||[]).filter(ex=>(ex.name||"").trim() && ss.rows[ex.id]?.done).map(ex=>{ const r=ss.rows[ex.id];
     if(isCardio(ex)){ const cardio={}; for(const f of cardioFields(ex)){ const v=num(r.cardio?.[f]); if(!isNaN(v)) cardio[f]=v; }
       return {exId:ex.id, name:ex.name.trim(), kg:null, sets:null, reps:"", cardio}; }
-    const kg=num(r.kg), sets=num(r.sets);
-    return {exId:ex.id, name:ex.name.trim(), kg:isNaN(kg)?null:kg, sets:isNaN(sets)?null:sets, reps:String(r.reps||"").trim()}; });
+    const kg=num(r.kg), sets=num(r.sets), dev=zugDev(ex), st=num(r.stufe);
+    return {exId:ex.id, name:ex.name.trim(), kg:isNaN(kg)?null:kg, sets:isNaN(sets)?null:sets, reps:String(r.reps||"").trim(), ...(dev?{seile:seileOf(r,ex), ...(!isNaN(st)&&st>0?{stufe:st}:{})}:{})}; });
 }
 function lastSessItem(p, exId){
   const ss=[...(p.sessions||[])].sort((a,b)=>b.date.localeCompare(a.date));
   for(const s of ss){ const it=(s.items||[]).find(i=>i.exId===exId); if(it) return {...it, date:s.date}; }
   return null;
 }
-function fmtItem(it){ if(it.cardio) return fmtCardio(it.cardio)||"erledigt"; return [it.kg!=null&&it.kg!==""?fmtKg(it.kg)+" kg":"", (it.sets||it.reps)?`${it.sets||"?"} × ${it.reps||"?"}`:""].filter(Boolean).join(" · ")||"erledigt"; }
+function fmtItem(it){ if(it.cardio) return fmtCardio(it.cardio)||"erledigt"; return [it.kg!=null&&it.kg!==""?fmtKg(it.kg)+" kg":"", it.stufe?`Stufe ${it.stufe} (${seilTxt(it.seile===2?2:1)})`:"", (it.sets||it.reps)?`${it.sets||"?"} × ${it.reps||"?"}`:""].filter(Boolean).join(" · ")||"erledigt"; }
 const SCALE=[...Array(11).keys()];
 
 function renderPatient(){
@@ -15038,7 +15107,7 @@ function renderPatient(){
     const nv=S.newTest.values[ex.id]||{}, est=testEst(nv), c=calc(p,ex);
     return `<tr>
       <td><b>${esc(ex.name||"Übung "+(exs.indexOf(ex)+1))}</b>${(()=>{ const td=(p.tests||[]).find(t=>t.date===S.newTest.date)?.values?.[ex.id]; if(td!=null) return `<span class="sub savedtag">✓ gespeichert: ${fmtKg(td)} kg</span>`; return c.cur!=null?`<span class="sub">letztes 1RM: ${fmtKg(c.cur)} kg</span>`:""; })()}</td>
-      <td><input class="numin" type="text" inputmode="decimal" autocomplete="off" data-nt="${ex.id}" data-k="kg" id="ntk-${ex.id}" ${capAttr(p,ex)} value="${esc(nv.kg??"")}" aria-label="Testgewicht ${esc(ex.name)} in kg" placeholder="z. B. 62,5"></td>
+      <td><input class="numin" type="text" inputmode="decimal" autocomplete="off" data-nt="${ex.id}" data-k="kg" id="ntk-${ex.id}" ${capAttr(p,ex)} value="${esc(nv.kg??"")}" aria-label="Testgewicht ${esc(ex.name)} in kg" placeholder="z. B. 62,5">${zugDev(ex)?`<div class="zcell zt"><input class="numin sm" type="text" inputmode="numeric" autocomplete="off" data-ntz="${ex.id}" id="ntz-${ex.id}" placeholder="Stufe" aria-label="Stufe ${esc(ex.name)} (rechnet in kg um)"><select class="numin sm" data-ntzs="${ex.id}" id="ntzs-${ex.id}" aria-label="Seile">${[1,2].map(n=>`<option value="${n}" ${(ex.seile||1)===n?"selected":""}>${seilTxt(n)}</option>`).join("")}</select></div>`:""}</td>
       <td><input class="numin" type="text" inputmode="numeric" autocomplete="off" data-nt="${ex.id}" data-k="reps" id="ntr-${ex.id}" value="${esc(nv.reps??"")}" aria-label="Wiederholungen ${esc(ex.name)}" placeholder="z. B. 8"></td>
       <td><input class="numin" type="text" inputmode="decimal" autocomplete="off" data-nt="${ex.id}" data-k="pct" id="ntpc-${ex.id}" value="${esc(nv.pct??"")}" aria-label="Prozent vom 1RM ${esc(ex.name)}" placeholder="z. B. 80"></td>
       <td class="num"><span class="nt-out" id="nto-${ex.id}">${est!=null?fmtKg(est)+" kg":"–"}</span><span class="sub" id="ntp-${ex.id}">${testLabel(nv)}</span></td>
@@ -15135,8 +15204,8 @@ function renderPatient(){
     return `<tr class="${r.done?"":"skipped"}" id="tr-${ex.id}">
       <td><input type="checkbox" data-ssdone="${ex.id}" id="sd-${ex.id}" ${r.done?"checked":""} aria-label="${esc(ex.name)} trainiert"></td>
       <td><b>${esc(ex.name)}</b>${ex.setting?`<span class="sub">${esc(ex.setting)}</span>`:""}</td>
-      <td class="num">${c.wtxt!=null?c.wtxt+" kg":"–"}<span class="sub">${c.ph?`${c.ph.sets} × ${c.ph.reps}`:""}</span></td>
-      ${isCardio(ex)?`<td colspan="3"><div class="cardio-row">${cardioFields(ex).map(f=>`<label class="mini">${CF[f].l}<input class="numin sm" type="text" inputmode="decimal" autocomplete="off" data-ss="${ex.id}" data-k="c:${f}" id="sc-${ex.id}-${f}" value="${esc(rowVal(r,"c:"+f))}"></label>`).join("")}</div></td>`:`<td><input class="numin" type="text" inputmode="decimal" autocomplete="off" data-ss="${ex.id}" data-k="kg" id="sk-${ex.id}" ${capAttr(p,ex)} value="${esc(r.kg)}" aria-label="Gewicht ${esc(ex.name)}" placeholder="kg"></td>
+      <td class="num">${c.wtxt!=null?c.wtxt+" kg":"–"}${zugDev(ex)&&c.weight!=null?`<span class="sub ztag">${esc(zugTxt(ex,c.weight,seileOf(r,ex),c.cap))}</span>`:""}<span class="sub">${c.ph?`${c.ph.sets} × ${c.ph.reps}`:""}</span></td>
+      ${isCardio(ex)?`<td colspan="3"><div class="cardio-row">${cardioFields(ex).map(f=>`<label class="mini">${CF[f].l}<input class="numin sm" type="text" inputmode="decimal" autocomplete="off" data-ss="${ex.id}" data-k="c:${f}" id="sc-${ex.id}-${f}" value="${esc(rowVal(r,"c:"+f))}"></label>`).join("")}</div></td>`:zugDev(ex)?`<td><div class="zcell"><input class="numin sm" type="text" inputmode="numeric" autocomplete="off" data-ssz="${ex.id}" id="sst-${ex.id}" value="${esc(r.stufe??"")}" aria-label="Stufe ${esc(ex.name)}" placeholder="Stufe"><select class="numin sm" data-sss="${ex.id}" aria-label="Seile ${esc(ex.name)}">${[1,2].map(n=>`<option value="${n}" ${seileOf(r,ex)===n?"selected":""}>${seilTxt(n)}</option>`).join("")}</select></div><span class="sub" id="ssk-${ex.id}">${r.kg?"= "+esc(r.kg)+" kg":""}</span></td>`:`<td><input class="numin" type="text" inputmode="decimal" autocomplete="off" data-ss="${ex.id}" data-k="kg" id="sk-${ex.id}" ${capAttr(p,ex)} value="${esc(r.kg)}" aria-label="Gewicht ${esc(ex.name)}" placeholder="kg"></td>
       <td><input class="numin sm" type="text" inputmode="numeric" autocomplete="off" data-ss="${ex.id}" data-k="sets" id="sse-${ex.id}" value="${esc(r.sets)}" aria-label="Sätze ${esc(ex.name)}"></td>
       <td><input class="numin sm" type="text" autocomplete="off" data-ss="${ex.id}" data-k="reps" id="sr-${ex.id}" value="${esc(r.reps)}" aria-label="Wiederholungen ${esc(ex.name)}"></td>`}
       <td class="muted" style="font-size:13px;white-space:nowrap">${last?`${fmtDate(last.date)}: ${esc(fmtItem(last))}`:"–"}</td>
@@ -15280,7 +15349,7 @@ document.addEventListener("click", async e=>{
     const i=Number(k), c=calc(p,ex), n=setCount(r,c);
     if((r.setsDone||0)>=i){ r.setsDone=i-1; TIMERS.delete(pid+":"+exId); }
     else { r.setsDone=i; r.done=true; sl.dirty=true;
-      if(i<n){ startPause(pid, exId, `Pause nach Satz ${i} von ${n}`); if(c.steps?.[i]!=null){ r.kg=fmtKg(c.steps[i]); const kin=$(`b-${pid}-${exId}-kg`); if(kin) kin.value=r.kg; } } else { TIMERS.delete(pid+":"+exId); toast(`${ex.name}: alle ${n} Sätze geschafft`); } }
+      if(i<n){ startPause(pid, exId, `Pause nach Satz ${i} von ${n}`); if(c.steps?.[i]!=null){ r.kg=fmtKg(c.steps[i]); if(zugDev(ex)){ syncZug(r,p,ex); zugApplyStufe(pid,exId,r.stufe); } const kin=$(`b-${pid}-${exId}-kg`); if(kin) kin.value=r.kg; } } else { TIMERS.delete(pid+":"+exId); toast(`${ex.name}: alle ${n} Sätze geschafft`); } }
     drawTimers(); const box=$(`b-${pid}-${exId}-setchips`); if(box) box.outerHTML=setChips(p, ex, r, pid, `b-${pid}-${exId}`); return; }
   if(t.dataset.qr){ await openQr(t.dataset.qr); return; }
   if(t.dataset.qrscan){ S.qrModal={...(S.qrModal||{}), mode:"scan"}; renderModal(); return; }
@@ -15357,6 +15426,18 @@ document.addEventListener("click", async e=>{
     const pid=t.dataset.unboard, sl=slotOf(pid);
     if(sl && sl.dirty && S.unboardArmed!==pid){ S.unboardArmed=pid; renderMain(); setTimeout(()=>{ if(S.unboardArmed===pid){ S.unboardArmed=null; if(S.view==="home") renderMain(); } },4000); return; }
     S.unboardArmed=null; S.board=S.board.filter(s=>s.pid!==pid); storeBoard(); renderMain(); return; }
+  if(t.dataset.zedit){ if(!isAdmin()){ toast("Nur ein Admin kann die Tabelle ändern."); return; } const c=zugCfg(t.dataset.zedit); S.zugEdit={dev:t.dataset.zedit, n:c.n, s1:[...c.s1], s2:[...c.s2]}; renderMain(); return; }
+  if(t.id==="zCancel"){ S.zugEdit=null; renderMain(); return; }
+  if(t.id==="zFill"){ const e=S.zugEdit; if(!e) return; const n=Math.max(1,Math.min(40,Math.round(num($("zN")?.value)||e.n))), k1=num($("zK1")?.value), k2=num($("zK2")?.value);
+    e.n=n; e.s1=Array.from({length:n},(_,i)=>!isNaN(k1)&&k1>0?Math.round(k1*(i+1)*100)/100:(e.s1[i]??"")); e.s2=Array.from({length:n},(_,i)=>!isNaN(k2)&&k2>0?Math.round(k2*(i+1)*100)/100:(e.s2[i]??"")); renderMain(); return; }
+  if(t.id==="zSave"){ const e=S.zugEdit; if(!e||!isAdmin()) return; const n=Math.max(1,Math.min(40,Math.round(num($("zN")?.value)||e.n)));
+    const s1=Array.from({length:n},(_,i)=>num(e.s1[i])), s2=Array.from({length:n},(_,i)=>num(e.s2[i]));
+    if(s1.some(v=>isNaN(v)||v<=0)||s2.some(v=>isNaN(v)||v<=0)){ toast("Bitte für jede Stufe beide kg-Werte eintragen."); return; }
+    const zug={...(S.settings?.zug||{}), [e.dev]:{n, s1, s2, checked:true, by:S.me?.kuerzel||"", at:new Date().toISOString()}};
+    try{ await S.db.collection("protokoll").doc("einstellungen").set({...(S.settings||{}), zug}); S.settings={...(S.settings||{}), zug}; S.zugEdit=null; toast("Tabelle gespeichert"); renderMain(); }catch(err){ toast("Speichern hat nicht geklappt."); } return; }
+  if(t.dataset.zstep){ const pid=t.dataset.bp, exId=t.dataset.bx, r=slotOf(pid)?.sess?.rows[exId]; if(!r) return; const cur=num(r.stufe); zugApplyStufe(pid, exId, Math.max(1,(isNaN(cur)?0:cur)+Number(t.dataset.zstep))); const si=$(`b-${pid}-${exId}-st`); if(si) si.value=r.stufe; return; }
+  if(t.dataset.bseile){ const [pid,exId,n]=t.dataset.bseile.split(":"), sl=slotOf(pid), p=S.patients.find(x=>x.id===pid), ex=p?.exercises?.find(x=>x.id===exId), r=sl?.sess?.rows[exId]; if(!r||!ex) return;
+    r.seile=Number(n); const kg=num(r.kg); if(!isNaN(kg)&&kg>0) syncZug(r,p,ex); r.touched=true; sl.dirty=true; renderMain(); toast(`${ex.name}: ${seilTxt(r.seile)}${r.stufe?` → Stufe ${r.stufe} = ${r.kg} kg`:""}`); return; }
   if(t.dataset.step){
     const pid=t.dataset.bp, ex=t.dataset.bx, sl=slotOf(pid), inp=$(`b-${pid}-${ex}-kg`); if(!sl||!sl.sess||!inp) return;
     let v=num(inp.value); if(isNaN(v)) v=0; v=Math.max(0, Math.round((v+Number(t.dataset.step))*2)/2);
@@ -15511,11 +15592,19 @@ document.addEventListener("input", e=>{
   if(el.dataset.sp && S._sp){ S._sp[el.dataset.sp]=el.value; return; }
   if(el.id==="pinInput"){ S.pin=el.value.replace(/\D/g,"").slice(0,6); el.value=S.pin; updateDots(); if(S.pin.length===6) tryPin(); return; }
   if(el.id==="boardSearch"){ S.bq=el.value; S.bqOpen=true; const r=$("boardResults"); if(r) r.hidden=false; renderBoardResults(); return; }
+  if(el.dataset.zs && S.zugEdit){ const [k,i]=el.dataset.zs.split(":"); S.zugEdit["s"+k][Number(i)]=el.value; return; }
+  if(el.dataset.bk==="stufe"){ zugApplyStufe(el.dataset.bp, el.dataset.bx, el.value); return; }
   if(el.dataset.bk){ const sl=slotOf(el.dataset.bp), r=sl?.sess?.rows[el.dataset.bx]; if(r){ setRowVal(r, el.dataset.bk, el.value); r.touched=true; sl.dirty=true;
     if(el.dataset.bk==="sets"){ const p=S.patients.find(x=>x.id===el.dataset.bp), ex=p?.exercises?.find(x=>x.id===el.dataset.bx), box=$(`b-${el.dataset.bp}-${el.dataset.bx}-setchips`); if(ex){ const html=setChips(p,ex,r,el.dataset.bp,`b-${el.dataset.bp}-${el.dataset.bx}`); if(box) box.outerHTML=html||`<div id="b-${el.dataset.bp}-${el.dataset.bx}-setchips"></div>`; } } } return; }
   if(el.dataset.bf){ const sl=slotOf(el.dataset.bp); if(sl?.sess){ sl.sess[el.dataset.bf]=el.value; sl.dirty=true; } return; }
   if(el.dataset.be){ const sl=slotOf(el.dataset.bp); if(sl?.edit){ sl.edit[el.dataset.be]=el.value; } return; }
   if(el.dataset.np && S.newForm){ S.newForm[el.dataset.np]=el.value; return; }
+  if((el.dataset.ssz||el.dataset.sss) && S.sess){ const id=el.dataset.ssz||el.dataset.sss, r=S.sess.rows[id], p=S.draft, ex=p?.exercises?.find(x=>x.id===id); if(!r||!ex) return;
+    const dev=zugDev(ex); if(el.dataset.sss){ r.seile=Number(el.value); const kg=num(r.kg); if(!isNaN(kg)&&kg>0) syncZug(r,p,ex); const si=$("sst-"+id); if(si) si.value=r.stufe||""; }
+    else { r.seile=seileOf(r,ex); let n=Math.round(num(el.value)); if(isNaN(n)||n<1){ r.stufe=""; r.kg=""; } else { n=Math.min(n,zugCfg(dev).n); let kg=stufeKg(dev,r.seile,n); const cap=capFor(p,ex); if(cap!=null&&kg>cap){ n=kgToStufe(dev,r.seile,cap,cap); kg=stufeKg(dev,r.seile,n); el.value=n; toast(`Höchstens Stufe ${n} (${fmtKg(kg)} kg).`); } r.stufe=String(n); r.kg=fmtKg(kg); } }
+    r.touched=true; const o=$("ssk-"+id); if(o) o.textContent=r.kg?"= "+r.kg+" kg":""; return; }
+  if(el.dataset.ntz||el.dataset.ntzs){ const id=el.dataset.ntz||el.dataset.ntzs, ex=S.draft?.exercises?.find(x=>x.id===id); if(!ex) return; const st=num($("ntz-"+id)?.value), se=Number($("ntzs-"+id)?.value||1);
+    if(!isNaN(st)&&st>=1){ const kg=stufeKg(zugDev(ex),se,Math.min(Math.round(st),zugCfg(zugDev(ex)).n)); const ki=$("ntk-"+id); if(ki&&kg!=null){ ki.value=fmtKg(kg); ki.dispatchEvent(new Event("input",{bubbles:true})); } } return; }
   if(el.dataset.ss && S.sess){ const r=S.sess.rows[el.dataset.ss]; if(r){ setRowVal(r, el.dataset.k, el.value); r.touched=true; } return; }
   if(el.dataset.sf && S.sess){ S.sess[el.dataset.sf]=el.value; return; }
   if(el.dataset.rmc){ S.rmc[el.dataset.rmc]=el.value; updateRm(); return; }
@@ -15643,6 +15732,7 @@ async function saveSession(){
   if(!items.length){ toast("Bitte mindestens eine Übung als trainiert abhaken."); return; }
   const date=ss.date||today();
   p.sessions=(p.sessions||[]).concat({id:"s-"+uid(), date, at:new Date().toISOString(), by:S.me?.kuerzel||"", items, rpe:ss.rpe, nrs:ss.nrs, note:(ss.note||"").trim()});
+  for(const it of items) if(it.seile){ const ex=(p.exercises||[]).find(e=>e.id===it.exId); if(ex && it.seile!==(ex.seile||1)) ex.seile=it.seile; }
   markDirty();
   const prevSess=S.sess; S.sess=null;
   if(await save(true)){ toast(`Training vom ${fmtDate(date)} gespeichert`); }
@@ -15717,7 +15807,8 @@ async function makePdf(pArg){
   const skImgs=await Promise.all(exs.map(ex=>sketchPng(ex.name, 500)));
   const body=exs.map((ex,i)=>{ const c=calc(p,ex), last=c.h.length?c.h[c.h.length-1]:null;
     const ausf=[ex.setting?"Einstellung: "+pdfText(ex.setting):"", pdfText(ex.ausfuehrung||""), c.ph?"Tempo: "+pdfText(c.ph.tempo):""].filter(Boolean).join("\n");
-    return [i+1, pdfText(ex.name)+(c.ph?"\n"+pdfText(c.ph.name):""), "", ausf, c.steps?c.steps.map((w,k)=>`${fmtKg(w)} x ${c.ph.scheme[k].reps}`).join("\n"):(c.wtxt!=null?c.wtxt+" kg":""), c.ph?pdfText(`${c.ph.sets} x ${c.ph.reps}`):"", pdfText(c.pause||""), last?`${fmtKg(last.v)} kg\n${fmtDate(last.date)}`:(isCardio(ex)?"–":"noch nicht\ngetestet")]; });
+    const zt = zugDev(ex) ? "\n"+(c.steps?c.steps.map(w=>"St. "+kgToStufe(zugDev(ex),ex.seile||1,w,c.cap)).join("/")+" · "+seilTxt(ex.seile||1):zugTxt(ex,c.weight,ex.seile||1,c.cap)) : "";
+    return [i+1, pdfText(ex.name)+(c.ph?"\n"+pdfText(c.ph.name):""), "", ausf, (c.steps?c.steps.map((w,k)=>`${fmtKg(w)} x ${c.ph.scheme[k].reps}`).join("\n"):(c.wtxt!=null?c.wtxt+" kg":""))+(c.wtxt!=null?pdfText(zt):""), c.ph?pdfText(`${c.ph.sets} x ${c.ph.reps}`):"", pdfText(c.pause||""), last?`${fmtKg(last.v)} kg\n${fmtDate(last.date)}`:(isCardio(ex)?"–":"noch nicht\ngetestet")]; });
   doc.autoTable({startY:y+3, head:[["Nr.","Übung / Gerät","Skizze (1 Start, 2 Ende)","Ausführung / Anmerkungen","Gewicht","Sätze x Wdh.","Pause","Letzter 1RM"]], body,
     theme:"grid", styles:{fontSize:9.5, cellPadding:2.2, valign:"top", lineColor:[200,208,212]},
     headStyles:{fillColor:[14,107,102], textColor:255, fontStyle:"bold", valign:"middle"},

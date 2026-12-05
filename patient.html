@@ -2400,10 +2400,12 @@ function spark(h, m){
   const dots=pts.map((x,i)=>`<circle cx="${X(i)}" cy="${Y(x[1])}" r="2.6" fill="currentColor"/>`).join("");
   return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="color:var(--accent)" aria-hidden="true">${line}${dots}</svg>`;
 }
+function wu(x,v){ return x.z ? `Stufe ${v}` : `${v} kg`; }
+function seilT(x){ return x.z===2?"2 Seile":"1 Seil"; }
 function progText(x){
   if(x.t==="k"){ const m=(x.m||[]).filter(v=>v[1]!=null), h=(x.h||[]).filter(v=>v[1]!=null);
     const parts=[]; if(m.length>1){ const d=m[m.length-1][1]/m[0][1]-1; parts.push(`Maximalkraft ${fk(m[0][1])} → <b>${fk(m[m.length-1][1])} kg</b> <span class="up">${d>=0?"+":""}${Math.round(d*100)} %</span>`); }
-    if(h.length) parts.push(`Zuletzt (${dd(h[h.length-1][0])}): ${fk(h[h.length-1][1])} kg`);
+    if(h.length) parts.push(`Zuletzt (${dd(h[h.length-1][0])}): ${wu(x,fk(h[h.length-1][1]))}`);
     return parts.join("<br>"); }
   const h=(x.h||[]).filter(v=>v[1]!=null); if(!h.length) return "";
   return `Zuletzt (${dd(h[h.length-1][0])}): ${fk(h[h.length-1][1])} ${x.t==="laufband"?"km/h":"Watt"}`;
@@ -2791,7 +2793,7 @@ function renderList(){
   const rows=D.x.map((x,i)=>{ const r=st.e[i], sp=spark(x.h,x.m), pt=progText(x);
     return `<button type="button" class="card exl ${r.state==="fertig"?"isdone":""}" data-open="${i}">
       <div class="exl-head"><b>${esc(x.n)}</b>${stateLbl(x,r)}</div>
-      ${x.t==="k"?`<div class="meta">${x.g?`<b>${esc(x.g)} kg</b> · `:""}${esc(x.r||"")}</div>`:`<div class="meta">Ausdauer</div>`}
+      ${x.t==="k"?`<div class="meta">${x.g?`<b>${esc(wu(x,x.g))}</b>${x.z?" ("+seilT(x)+")":""} · `:""}${esc(x.r||"")}</div>`:`<div class="meta">Ausdauer</div>`}
       ${sp||pt?`<div class="prog">${sp}<span>${pt}</span></div>`:""}
     </button>`; }).join("");
   $("#app").innerHTML=`<header><h1>Mein KGG-Training</h1><p class="sub">${esc(D.pr||"")} · ${dd(D.d.slice(5))}${D.d.slice(0,4)}</p></header>
@@ -2808,8 +2810,9 @@ function info(x){ const a=ausf(x), sk=sketch(x);
   return `${sk?`<div class="info sk"><span>Bewegung: 1 Start → 2 Ende</span>${sk}</div>`:""}
     ${x.e?`<div class="info"><span>Einstellung am Gerät</span><b>${esc(x.e)}</b></div>`:""}
     ${a?`<div class="info"><span>So geht die Übung</span><p>${esc(a)}</p></div>`:""}
-    ${x.t==="k"?`<div class="info"><span>Ihre Vorgabe</span><b>${x.g?esc(x.g)+" kg · ":""}${esc(x.r||"")}</b></div>`:""}
-    ${x.c!=null?`<div class="warn">Höchstens ${fk(x.c)} kg – Vorgabe Ihrer Therapeutin / Ihres Therapeuten.</div>`:""}`; }
+    ${x.t==="k"?`<div class="info"><span>Ihre Vorgabe</span><b>${x.g?esc(wu(x,x.g))+(x.z?" mit "+seilT(x):"")+" · ":""}${esc(x.r||"")}</b></div>`:""}
+    ${x.z?`<div class="info"><span>Am Zugapparat</span><b>Steckplatte auf Stufe einstellen · ${seilT(x)} einhängen</b></div>`:""}
+    ${x.c!=null?`<div class="warn">Höchstens ${esc(wu(x,fk(x.c)))} – Vorgabe Ihrer Therapeutin / Ihres Therapeuten.</div>`:""}`; }
 function renderEx(i){
   const x=D.x[i], r=st.e[i];
   let body="";
@@ -2818,14 +2821,14 @@ function renderEx(i){
       <button class="btn" type="button" data-cfin="${i}">✓ Fertig</button></section>`;
   } else {
     const n=nSets(x), j=r.sets.length, pausing=st.pause && st.pause.i===i && st.pause.end>Date.now();
-    const doneRows=r.sets.map((s,k)=>`<div class="setrow ok"><b>✓ Satz ${k+1}</b><span>${s.kg!==""?esc(s.kg)+" kg":"–"} × ${esc(s.reps||"–")}</span></div>`).join("");
+    const doneRows=r.sets.map((s,k)=>`<div class="setrow ok"><b>✓ Satz ${k+1}</b><span>${s.kg!==""?esc(wu(x,s.kg)):"–"} × ${esc(s.reps||"–")}</span></div>`).join("");
     const cur = j<n ? (pausing ? `<div class="pause"><span>Pause</span><b id="pz">–</b><small>Danach geht es mit Satz ${j+1} von ${n} weiter.</small></div>`
       : `<div class="setrow cur"><b>Satz ${j+1} von ${n}</b>
-        <div class="grid2"><label>Gewicht (kg)<div class="step"><button type="button" data-st="${i}:-2.5" aria-label="2,5 kg weniger">−</button><input class="num" inputmode="decimal" data-f="${i}:kg" value="${esc(r.cur.kg)}"><button type="button" data-st="${i}:2.5" aria-label="2,5 kg mehr">+</button></div></label>
+        <div class="grid2"><label>${x.z?`Stufe (${seilT(x)})`:"Gewicht (kg)"}<div class="step"><button type="button" data-st="${i}:${x.z?-1:-2.5}" aria-label="${x.z?"Eine Stufe weniger":"2,5 kg weniger"}">−</button><input class="num" inputmode="${x.z?"numeric":"decimal"}" data-f="${i}:kg" value="${esc(r.cur.kg)}"><button type="button" data-st="${i}:${x.z?1:2.5}" aria-label="${x.z?"Eine Stufe mehr":"2,5 kg mehr"}">+</button></div></label>
         <label>Wiederholungen<input class="num" inputmode="numeric" data-f="${i}:reps" value="${esc(r.cur.reps)}"></label></div>
         <button class="btn" type="button" data-setok="${i}">✓ Satz ${j+1} fertig</button>
         <p class="sub">Werte stimmen? Dann einfach abhaken. Sonst vorher ändern.</p></div>`) : "";
-    const rest=Array.from({length:Math.max(0,n-j-1)},(_,k)=>`<div class="setrow next"><b>Satz ${j+k+2}</b><span>${esc(kgFor(x,j+k+1))}${kgFor(x,j+k+1)!==""?" kg":""}</span></div>`).join("");
+    const rest=Array.from({length:Math.max(0,n-j-1)},(_,k)=>`<div class="setrow next"><b>Satz ${j+k+2}</b><span>${kgFor(x,j+k+1)!==""?esc(wu(x,kgFor(x,j+k+1))):""}</span></div>`).join("");
     body=`<section class="card">${info(x)}</section><section class="card"><h2>Ihre Sätze</h2>${doneRows}${cur}${pausing?"":rest}</section>`;
   }
   $("#app").innerHTML=`<button class="btn sec" type="button" id="toList">← Alle Übungen</button>
@@ -2851,7 +2854,7 @@ async function renderQR(){
   if(typeof D.r==="string" && /^https?:\/\/[^\s#]+$/.test(D.r)) txt=D.r+"#a="+txt;
   const q=qrcode(0,"L"); q.addData(txt,"Byte"); q.make();
   const rows=out.e.map(e=>{ const x=D.x[e[0]]; if(!x) return ""; const r=st.e[e[0]];
-    const val = x.t!=="k" ? Object.entries(e[2]||{}).filter(([k,v])=>String(v).trim()).map(([k,v])=>`${esc(k)} ${esc(v)}`).join(", ") : (e[1]?`${e[2]?esc(e[2])+" kg · ":""}${e[3]} Sätze${e[4]?" · "+esc(e[4])+" Wdh.":""}`:"");
+    const val = x.t!=="k" ? Object.entries(e[2]||{}).filter(([k,v])=>String(v).trim()).map(([k,v])=>`${esc(k)} ${esc(v)}`).join(", ") : (e[1]?`${e[2]?esc(wu(x,e[2]))+" · ":""}${e[3]} Sätze${e[4]?" · "+esc(e[4])+" Wdh.":""}`:"");
     return `<tr><td>${esc(x.n)}</td><td>${r.state==="offen"&&!val?"ausgelassen":val||"erledigt"}</td></tr>`; }).join("");
   $("#app").innerHTML=`<header><h1>Fast geschafft</h1></header>
     <p class="big">Bitte zeigen Sie diesen Code Ihrer Therapeutin / Ihrem Therapeuten. Das Tablet liest ihn ein.</p>
@@ -2865,7 +2868,7 @@ async function renderQR(){
     <button class="btn sec" type="button" id="back">Zurück</button>`;
   try{ if("wakeLock" in navigator) navigator.wakeLock.request("screen").catch(()=>{}); }catch(e){}
 }
-function alertMax(i){ const x=D.x[i]; const w=document.createElement("div"); w.className="warn"; w.textContent=`Mehr als ${fk(x.c)} kg ist für Sie im Moment nicht erlaubt.`; document.querySelector(".setrow.cur")?.appendChild(w); }
+function alertMax(i){ const x=D.x[i]; const w=document.createElement("div"); w.className="warn"; w.textContent=`Mehr als ${wu(x,fk(x.c))} ist für Sie im Moment nicht erlaubt.`; document.querySelector(".setrow.cur")?.appendChild(w); }
 document.addEventListener("input",e=>{ const f=e.target.dataset.f; if(!f||!st) return;
   if(f==="b"||f==="z"||f==="n"){ st[f]=e.target.value; save(); return; }
   const [i,k]=f.split(":"), r=st.e[Number(i)]; if(k.startsWith("c.")) (r.c ||= {})[k.slice(2)]=e.target.value; else r.cur[k]=e.target.value; save(); });
