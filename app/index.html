@@ -14005,7 +14005,10 @@ function sketchPng(name, wpx){ return new Promise(res=>{ try{ const svg=exSketch
 function fillSketches(root){ const els=(root||document).querySelectorAll("[data-sk]:not([data-skdone])"); if(!els.length) return;
   const io=("IntersectionObserver" in window)?new IntersectionObserver(es=>{ for(const e of es) if(e.isIntersecting){ const el=e.target; el.innerHTML=exSketch(el.dataset.sk); el.dataset.skdone="1"; io.unobserve(el); } },{rootMargin:"300px"}):null;
   els.forEach(el=>{ if(io) io.observe(el); else { el.innerHTML=exSketch(el.dataset.sk); el.dataset.skdone="1"; } }); }
-function catFelder(c){ if(!c) return []; return Array.isArray(c.felder) ? c.felder : defaultFelder(c.name, c.region); }
+function catFelder(c){ if(!c) return []; const f=Array.isArray(c.felder) ? c.felder : defaultFelder(c.name, c.region); return felderMitHoehe(c.name, f); }
+/* Zugapparate: Höhe der Umlenkrolle ist in Stufen 1–30 einstellbar */
+const HOEHE_FELD="Kabelhöhe", HOEHE_MAX=30;
+function felderMitHoehe(name, f){ try{ if(zugDev({name})==="explosiv" && !f.includes(HOEHE_FELD)) return [HOEHE_FELD, ...f]; }catch(e){} return f; }
 function parseSetting(str, felder){
   const parts=(str||"").split(/\s*[·;]\s*/).map(x=>x.trim()).filter(Boolean), vals={}, rest=[];
   for(const part of parts){
@@ -14021,12 +14024,12 @@ function nameIdFor(setId){ const m=[[/^s-(.+)$/,"n-$1"],[/^ts-(.+)$/,"tn-$1"],[/
 function setBtn(setId){ return `<button type="button" class="icon-btn setcfg" data-setcfg="${setId}" aria-label="Einstellungen eintragen" title="Einstellungen eintragen">⚙</button>`; }
 function openSettings(setId){
   const inp=$(setId), nm=$(nameIdFor(setId)||""); if(!inp) return;
-  const name=(nm?.value||"").trim(), c=catFind(name), felder=catFelder(c);
+  const name=(nm?.value||"").trim(), c=catFind(name), felder=c?catFelder(c):felderMitHoehe(name,[]);
   const {vals, rest}=parseSetting(inp.value, felder);
   const m=$("modal"); S.setModal={setId, felder};
   m.innerHTML=`<div class="modal-box" role="dialog" aria-label="Einstellungen für ${esc(name||"Übung")}">
     <div class="card-head"><h2>Einstellungen · ${esc(name||"Übung")}</h2></div>
-    ${felder.length?`<div class="grid">${felder.map((f,i)=>`<label>${esc(f)}<input id="sfx-${i}" value="${esc(vals[f]||"")}" autocomplete="off" placeholder="z. B. ${FELD_OPTIONEN[f]?FELD_OPTIONEN[f].join(" / "):f==="ROM"||f==="Startwinkel"?"0–90°":f==="Boxhöhe"?"40 cm":"5"}">${FELD_OPTIONEN[f]?`<span class="bar">${FELD_OPTIONEN[f].map(o=>`<button type="button" class="btn small ${(vals[f]||"")===o?"primary":""}" data-sfxopt="${i}" data-v="${esc(o)}">${esc(o)}</button>`).join("")}</span>`:""}</label>`).join("")}</div>`
+    ${felder.length?`<div class="grid">${felder.map((f,i)=>f===HOEHE_FELD?`<label>${esc(f)} (1–${HOEHE_MAX})<select id="sfx-${i}"><option value="">–</option>${Array.from({length:HOEHE_MAX},(_,k)=>`<option ${String(vals[f]||"").trim()===String(k+1)?"selected":""}>${k+1}</option>`).join("")}</select></label>`:`<label>${esc(f)}<input id="sfx-${i}" value="${esc(vals[f]||"")}" autocomplete="off" placeholder="z. B. ${FELD_OPTIONEN[f]?FELD_OPTIONEN[f].join(" / "):f==="ROM"||f==="Startwinkel"?"0–90°":f==="Boxhöhe"?"40 cm":"5"}">${FELD_OPTIONEN[f]?`<span class="bar">${FELD_OPTIONEN[f].map(o=>`<button type="button" class="btn small ${(vals[f]||"")===o?"primary":""}" data-sfxopt="${i}" data-v="${esc(o)}">${esc(o)}</button>`).join("")}</span>`:""}</label>`).join("")}</div>`
       :`<p class="note">Für diese Übung sind noch keine Einstellungsfelder hinterlegt. Felder legst du im Übungskatalog unter „Bearbeiten“ fest.</p>`}
     <label>Weitere Angaben<input id="sfx-rest" value="${esc(rest)}" autocomplete="off" placeholder="z. B. Polster 2 cm unter Sprunggelenk"></label>
     <div class="bar"><button type="button" class="btn primary" id="setCfgOk">Übernehmen</button><button type="button" class="btn" id="setCfgSkip">Später</button></div>
@@ -14043,7 +14046,7 @@ function applySettings(){
 const _askedSet=new Set();
 function maybeAskSettings(nameEl){
   const setId=settingIdFor(nameEl.id||""); if(!setId) return;
-  const name=(nameEl.value||"").trim(), c=catFind(name); if(!c || !catFelder(c).length) return;
+  const name=(nameEl.value||"").trim(), c=catFind(name); if(!(c?catFelder(c):felderMitHoehe(name,[])).length) return;
   const key=setId+"|"+name.toLowerCase(); if(_askedSet.has(key)) return;
   setTimeout(()=>{ const inp=$(setId); if(!inp || (inp.value||"").trim() || !$("modal").hidden) return; _askedSet.add(key); openSettings(setId); },60);
 }
