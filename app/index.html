@@ -14124,11 +14124,11 @@ function kiAffected(k, exs){ return (exs||[]).filter(x=>(x.name||"").trim() && k
 function capFor(p, ex){ const c=kiFor(p,ex).map(k=>num(k.maxKg)).filter(x=>!isNaN(x)&&x>=0); return c.length?Math.min(...c):null; }
 function kiText(k){ return [(k.text||"").trim(), String(k.maxKg??"").trim()!==""?`max. ${fmtKg(num(k.maxKg))} kg`:"", (k.gelenk||"").trim()?`Gelenk: ${k.gelenk}${k.seite?" "+k.seite:""}`:((k.ex||"").trim()?`bei ${k.ex.trim()}`:"alle Gelenke"), k.bis?`bis ${fmtDate(k.bis)}`:"unbefristet"].filter(Boolean).join(" · "); }
 /* ---- Zugapparate: Steckplatte (Stufe 1–20) und Anzahl Seile -> kg ---- */
-const ZUG_DEF={explosiv:{name:"Zugapparat Explosiv (Kabelzug)", n:20, k1:0.87, k2:1.74}, vertikal:{name:"Zugapparat Vertikal (Latzug)", n:20, k1:3.5, k2:1.75}};
+const ZUG_DEF={explosiv:{name:"Zugapparat Explosiv (Kabelzug)", n:20, k1:0.87, k2:1.74}};
 function zugDev(ex){ const n=(ex?.name||"").toLowerCase(); if(!n) return null;
   if(/kabelzug|zugapparat explosiv|beckengurt|handschlaufe|fußschlaufe/.test(n) && !/latzug/.test(n)) return "explosiv";
-  if(/latzug|zugapparat vertikal/.test(n)) return "vertikal";
-  const c=catFind(ex.name); if(c && geraetOf(c)==="Kabelzug") return /zugapparat vertikal/i.test(c.name)?"vertikal":"explosiv";
+  if(/latzug|zugapparat vertikal/.test(n)) return null; /* Latzug: ein Seil, feste Gewichte in kg */
+  const c=catFind(ex.name); if(c && geraetOf(c)==="Kabelzug") return "explosiv";
   if(/zugapparat/.test(n)) return "explosiv"; return null; }
 function zugCfg(dev){ const d=ZUG_DEF[dev], z=S.settings?.zug?.[dev]||{}; const n=Math.max(1,Math.min(40,Math.round(Number(z.n)||d.n)));
   const col=(arr,k)=>Array.from({length:n},(_,i)=>{ const v=Array.isArray(arr)?Number(String(arr[i]??"").replace(",",".")):NaN; return !isNaN(v)&&v>0?v:Math.round(k*(i+1)*100)/100; });
@@ -14414,8 +14414,8 @@ function zugSettingsHtml(){
       ${open?`<div class="bar"><label class="mini">Anzahl Stufen<input class="numin sm" inputmode="numeric" id="zN" value="${src.n}"></label><label class="mini">kg je Stufe (1 Seil)<input class="numin sm" inputmode="decimal" id="zK1" placeholder="z. B. 4"></label><label class="mini">kg je Stufe (2 Seile)<input class="numin sm" inputmode="decimal" id="zK2" placeholder="z. B. 2"></label><button class="btn small" type="button" id="zFill">Gleichmäßig ausfüllen</button></div>`:""}
       <details ${open?"open":""}><summary>Tabelle anzeigen (${src.n} Stufen)</summary><div class="tbl-wrap"><table class="ztab"><thead><tr><th>Stufe</th><th>1 Seil</th><th>2 Seile</th></tr></thead><tbody>${rows}</tbody></table></div></details>
       ${open?`<div class="bar"><button class="btn primary" type="button" id="zSave">Speichern</button><button class="btn" type="button" id="zCancel">Abbrechen</button></div>`:""}</div>`; }).join("");
-  return `<section class="panel card"><h2>Zugapparate: Stufe → kg</h2>
-    <p class="note">kg = Zugkraft am Griff. Zugapparat Explosiv: 1 Seil = 0,87 kg pro Stufe, 2 Seile = doppelt so viel (1,74 kg pro Stufe). Auf den Steckplatten stehen nur die Stufen 1–20. Hier steht, wie viel kg eine Stufe ist, mit einem oder mit beiden Seilen. Die App rechnet damit Trainingsgewicht und 1RM in Stufen um und zeigt bei Kabelzug- und Latzug-Übungen immer Stufe und Seile an.</p>
+  return `<section class="panel card"><h2>Kabelzug (Zugapparat Explosiv): Stufe → kg</h2>
+    <p class="note">kg = Zugkraft am Griff. Zugapparat Explosiv: 1 Seil = 0,87 kg pro Stufe, 2 Seile = doppelt so viel (1,74 kg pro Stufe). Auf den Steckplatten stehen nur die Stufen 1–20. Hier steht, wie viel kg eine Stufe ist, mit einem oder mit beiden Seilen. Die App rechnet damit Trainingsgewicht und 1RM in Stufen um und zeigt bei Kabelzug-Übungen immer Stufe und Seile an. Der Latzug läuft weiter in kg.</p>
     <div class="zuggrid">${cards}</div></section>`; }
 function renderPraxis(){
   const team=S.staff.map(s=>{ const edit=S.staffEdit===s.id;
