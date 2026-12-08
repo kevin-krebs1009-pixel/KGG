@@ -14124,7 +14124,7 @@ function kiAffected(k, exs){ return (exs||[]).filter(x=>(x.name||"").trim() && k
 function capFor(p, ex){ const c=kiFor(p,ex).map(k=>num(k.maxKg)).filter(x=>!isNaN(x)&&x>=0); return c.length?Math.min(...c):null; }
 function kiText(k){ return [(k.text||"").trim(), String(k.maxKg??"").trim()!==""?`max. ${fmtKg(num(k.maxKg))} kg`:"", (k.gelenk||"").trim()?`Gelenk: ${k.gelenk}${k.seite?" "+k.seite:""}`:((k.ex||"").trim()?`bei ${k.ex.trim()}`:"alle Gelenke"), k.bis?`bis ${fmtDate(k.bis)}`:"unbefristet"].filter(Boolean).join(" · "); }
 /* ---- Zugapparate: Steckplatte (Stufe 1–20) und Anzahl Seile -> kg ---- */
-const ZUG_DEF={explosiv:{name:"Zugapparat Explosiv (Kabelzug)", n:20, k1:5/6, k2:5/12}, vertikal:{name:"Zugapparat Vertikal (Latzug)", n:20, k1:3.5, k2:1.75}};
+const ZUG_DEF={explosiv:{name:"Zugapparat Explosiv (Kabelzug)", n:20, k1:0.87, k2:1.74}, vertikal:{name:"Zugapparat Vertikal (Latzug)", n:20, k1:3.5, k2:1.75}};
 function zugDev(ex){ const n=(ex?.name||"").toLowerCase(); if(!n) return null;
   if(/kabelzug|zugapparat explosiv|beckengurt|handschlaufe|fußschlaufe/.test(n) && !/latzug/.test(n)) return "explosiv";
   if(/latzug|zugapparat vertikal/.test(n)) return "vertikal";
@@ -14410,12 +14410,12 @@ function zugSettingsHtml(){
   const cards=Object.keys(ZUG_DEF).map(dev=>{ const c=zugCfg(dev), d=ZUG_DEF[dev], open=ed&&ed.dev===dev, src=open?ed:c;
     const rows=Array.from({length:src.n},(_,i)=>`<tr><td class="num"><b>${i+1}</b></td>${open?`<td><input class="numin sm" inputmode="decimal" data-zs="1:${i}" value="${esc(fmtKg(src.s1[i]))}" aria-label="Stufe ${i+1}, 1 Seil, kg"></td><td><input class="numin sm" inputmode="decimal" data-zs="2:${i}" value="${esc(fmtKg(src.s2[i]))}" aria-label="Stufe ${i+1}, 2 Seile, kg"></td>`:`<td class="num">${fmtKg(src.s1[i])} kg</td><td class="num">${fmtKg(src.s2[i])} kg</td>`}</tr>`).join("");
     return `<div class="zugdev"><div class="card-head"><h3>${esc(d.name)}</h3>${open?"":`<button class="btn small" type="button" data-zedit="${dev}" ${isAdmin()?"":"disabled title=\"Nur Admin\""}>Bearbeiten</button>`}</div>
-      ${c.checked?"":`<p class="zwarn">Noch Standardwerte (${fmtKg(d.k1)} kg pro Stufe mit 1 Seil, ${fmtKg(d.k2)} kg je Seil mit 2 Seilen). Bitte prüfen und mit „Bearbeiten“ bestätigen.</p>`}
+      ${c.checked?"":`<p class="zwarn">Noch Standardwerte (${fmtKg(d.k1)} kg pro Stufe mit 1 Seil, ${fmtKg(d.k2)} kg mit 2 Seilen). Bitte prüfen und mit „Bearbeiten“ bestätigen.</p>`}
       ${open?`<div class="bar"><label class="mini">Anzahl Stufen<input class="numin sm" inputmode="numeric" id="zN" value="${src.n}"></label><label class="mini">kg je Stufe (1 Seil)<input class="numin sm" inputmode="decimal" id="zK1" placeholder="z. B. 4"></label><label class="mini">kg je Stufe (2 Seile)<input class="numin sm" inputmode="decimal" id="zK2" placeholder="z. B. 2"></label><button class="btn small" type="button" id="zFill">Gleichmäßig ausfüllen</button></div>`:""}
       <details ${open?"open":""}><summary>Tabelle anzeigen (${src.n} Stufen)</summary><div class="tbl-wrap"><table class="ztab"><thead><tr><th>Stufe</th><th>1 Seil</th><th>2 Seile</th></tr></thead><tbody>${rows}</tbody></table></div></details>
       ${open?`<div class="bar"><button class="btn primary" type="button" id="zSave">Speichern</button><button class="btn" type="button" id="zCancel">Abbrechen</button></div>`:""}</div>`; }).join("");
   return `<section class="panel card"><h2>Zugapparate: Stufe → kg</h2>
-    <p class="note">kg = Zugkraft am Griff <b>je Seil</b> (bei 2 Seilen also je Hand). Zugapparat Explosiv: Platte 5 kg, Flaschenzug 1:6 → 1 Seil = Stufe × 5 kg ÷ 6, 2 Seile = die Hälfte je Seil. Auf den Steckplatten stehen nur die Stufen 1–20. Hier steht, wie viel kg eine Stufe ist, mit einem oder mit beiden Seilen. Die App rechnet damit Trainingsgewicht und 1RM in Stufen um und zeigt bei Kabelzug- und Latzug-Übungen immer Stufe und Seile an.</p>
+    <p class="note">kg = Zugkraft am Griff. Zugapparat Explosiv: 1 Seil = 0,87 kg pro Stufe, 2 Seile = doppelt so viel (1,74 kg pro Stufe). Auf den Steckplatten stehen nur die Stufen 1–20. Hier steht, wie viel kg eine Stufe ist, mit einem oder mit beiden Seilen. Die App rechnet damit Trainingsgewicht und 1RM in Stufen um und zeigt bei Kabelzug- und Latzug-Übungen immer Stufe und Seile an.</p>
     <div class="zuggrid">${cards}</div></section>`; }
 function renderPraxis(){
   const team=S.staff.map(s=>{ const edit=S.staffEdit===s.id;
