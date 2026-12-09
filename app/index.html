@@ -185,6 +185,7 @@ td.grp{background:var(--sunk);font-family:var(--f-display);font-weight:600;color
 .scan-frame{position:absolute;inset:15%;border:4px solid rgba(255,255,255,.85);border-radius:16px;box-shadow:0 0 0 2000px rgba(0,0,0,.25)}
 .from-pt{background:var(--warn-soft);color:var(--ink);border:2px solid var(--warn);border-radius:8px;padding:8px 10px;font-size:14px}
 .qr-wait{background:var(--sunk);border-radius:8px;padding:8px 10px;font-size:13.5px;color:var(--muted)}
+.home-sess{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;text-transform:none;letter-spacing:0;font-weight:400;color:var(--ink)}.home-sess input{width:22px;height:22px;margin-top:2px;flex:none}.home-sess ul{margin:4px 0;padding-left:18px}.home-sess.dup{opacity:.6}
 .paste-box{border:1px solid var(--line);border-radius:10px;padding:10px 12px}.paste-box summary{cursor:pointer}
 .photo-btn{flex-direction:row;justify-content:center;text-transform:none;letter-spacing:normal;font-size:16px;color:inherit;cursor:pointer}
 .board-tools{display:flex;justify-content:flex-end;margin-bottom:12px}
@@ -14622,7 +14623,7 @@ function renderBoard(){
   const empty = S.loaded && !S.board.length ? `<section class="panel col board-empty"><h3>Noch niemand auf der Trainingsfläche</h3><p class="note">Oben einen Patienten suchen oder mit „+ Neuer Patient“ anlegen.</p></section>` : "";
   const lb=lastBackup(), lbDays=lb?Math.floor((Date.now()-new Date(lb).getTime())/86400000):null;
   const backupWarn = kmode()==="local" && S.patients.length && (lbDays==null||lbDays>=7) ? `<div class="banner" style="margin-bottom:12px">${lb?`Letzte Datensicherung vor ${lbDays} Tagen.`:"Es gibt noch keine Datensicherung."} Die Daten liegen nur auf diesem Gerät. <button class="btn small" type="button" id="exportBtn">Jetzt sichern</button></div>` : "";
-  const scanBar = qrEnabled() && (S.board.some(s=>s.qr) || S.patients.some(x=>x.qrPending?.token && Date.now()-Date.parse(x.qrPending.at||0)<16*3600000)) ? `<div class="board-tools"><button type="button" class="btn primary" data-qrscan="1">📷 Antwort-Code eines Patienten scannen</button></div>` : "";
+  const scanBar = qrEnabled() && (S.board.some(s=>s.qr) || S.patients.some(x=>x.qrPending?.token && Date.now()-Date.parse(x.qrPending.at||0)<16*3600000)) ? `<div class="board-tools"><button type="button" class="btn primary" data-qrscan="1">📷 Antwort-Code eines Patienten scannen</button></div>` : qrEnabled() && S.patients.some(x=>(x.homeKeys||[]).length) ? `<div class="board-tools"><button type="button" class="btn" data-qrscan="1">🏠 Heimtraining einlesen</button></div>` : "";
   return `${backupWarn}${scanBar}${search}
     <div class="board">${cols}${empty}</div>`;
 }
@@ -14761,8 +14762,9 @@ function buildPayload(p, slot, token){
   const ret = (kmode()!=="claude" && /^https?:$/.test(location.protocol)) ? location.origin+location.pathname : null;
   return {payload:{v:1, s:token, d:today(), pr:PRAXIS, x, ...(ret?{r:ret}:{})}, ids:named.map(e=>e.id)};
 }
-async function openQr(pid){
+async function openQr(pid, home){
   const slot=slotOf(pid), p=S.patients.find(x=>x.id===pid); if(!slot||!p) return;
+  if(home) return openHomeQr(p, slot);
   const token=(slot.qr?.token)||Math.random().toString(36).slice(2,8);
   const {payload, ids}=buildPayload(p, slot, token);
   const pk=await packBytes(payload);
@@ -14771,16 +14773,75 @@ async function openQr(pid){
   if(S.db && S.canWrite && p.qrPending?.token!==token){ try{ S.db.collection("patients").doc(pid).update({qrPending:{token, ids, at:new Date().toISOString()}}).catch(()=>{}); }catch(e){} }
   S.qrModal={mode:"show", pid, url, name:p.nachname||p.nr}; renderModal(); renderMain();
 }
+/* ---- Heimprogramm: Patient trainiert ohne Therapeut (zu Hause oder in der Praxis), Ergebnisse werden später nachgetragen ---- */
+async function openHomeQr(p, slot){
+  const token="h"+Math.random().toString(36).slice(2,10);
+  const {payload, ids}=buildPayload(p, slot, token); payload.hm=1;
+  const pk=await packBytes(payload);
+  const url = (kmode()==="claude" || (S.settings?.patientUrl||"").trim()) ? patientUrl().split("#")[0]+"#k"+pk.kind+b32FromBytes(pk.bytes) : new URL("patient.html", location.href).href.split("#")[0]+"#d="+pk.kind+b64urlFromBytes(pk.bytes);
+  const homeKeys=[...(p.homeKeys||[]), {k:token, ids, at:new Date().toISOString(), by:S.me?.kuerzel||""}].slice(-10);
+  try{ await S.db.collection("patients").doc(p.id).update({homeKeys, log:withLog(p.log,"Heimprogramm-Code erstellt"), updatedAt:new Date().toISOString()}); p.homeKeys=homeKeys; }catch(e){ toast("Konnte den Code nicht speichern."); return; }
+  S.qrModal={mode:"show", home:true, pid:p.id, url, name:p.nachname||p.nr}; renderModal();
+}
+function homeItems(p, hk, l){
+  const items=[];
+  for(const e of (l.e||[])){ const exId=hk.ids[e[0]], ex=(p.exercises||[]).find(x=>x.id===exId); if(!ex||!e[1]) continue;
+    if(e.length===3 && e[2] && typeof e[2]==="object"){ const c={}; for(const [k,v] of Object.entries(e[2])) if(cardioFields(ex).includes(k)&&String(v).trim()!=="") c[k]=String(v); items.push({exId, name:ex.name, cardio:c}); continue; }
+    const sets=num(e[3]), it={exId, name:ex.name, kg:null, sets:isNaN(sets)?null:sets, reps:String(e[4]??"")};
+    const dev=zugDev(ex), cap=capFor(p,ex);
+    if(dev){ const se=ex.seile===2?2:1; let st=Math.round(num(e[2])); if(!isNaN(st)&&st>=1){ st=Math.min(st,zugCfg(dev).n); let kg=stufeKg(dev,se,st); if(cap!=null&&kg>cap){ st=kgToStufe(dev,se,cap,cap); kg=stufeKg(dev,se,st); } it.kg=kg; it.stufe=st; it.seile=se; } }
+    else { let kg=num(e[2]); if(!isNaN(kg)){ if(cap!=null&&kg>cap) kg=cap; it.kg=kg; } }
+    items.push(it); }
+  return items;
+}
+async function applyHome(o){
+  const p=S.patients.find(x=>(x.homeKeys||[]).some(h=>h.k===o.s)); const st=$("qrStatus");
+  if(!p){ if(st) st.textContent="Dieser Heimprogramm-Code gehört zu keinem Patienten (oder der Code wurde gelöscht)."; else toast("Heimprogramm-Code keinem Patienten zugeordnet."); return false; }
+  const hk=p.homeKeys.find(h=>h.k===o.s);
+  const list=(o.l||[]).filter(l=>/^\d{4}-\d{2}-\d{2}$/.test(l.d||"")).map(l=>({l, items:homeItems(p,hk,l), dup:(p.sessions||[]).some(s=>s.hid===l.i)})).sort((a,b)=>a.l.d.localeCompare(b.l.d));
+  if(!list.length){ if(st) st.textContent="In diesem Code sind keine Trainings."; return false; }
+  stopScan(); S.qrModal={mode:"home", pid:p.id, list, pick:list.map(x=>!x.dup)}; renderModal(); return true;
+}
+function renderHomeModal(m,q){
+  const p=S.patients.find(x=>x.id===q.pid); const n=q.pick.filter(Boolean).length;
+  m.innerHTML=`<div class="modal-box" role="dialog" aria-label="Heimtraining nachtragen">
+    <div class="card-head"><h2>Heimtraining nachtragen · ${esc(p?.nachname||p?.nr||"")}</h2><button type="button" class="btn" id="qrClose">Abbrechen</button></div>
+    <p class="note">Diese Trainings hat der Patient ohne Therapeut auf seinem Handy eingetragen. Bitte kurz prüfen, dann in die Akte übernehmen.</p>
+    ${q.list.map((x,i)=>`<label class="home-sess ${x.dup?"dup":""}"><input type="checkbox" data-homepick="${i}" ${q.pick[i]?"checked":""} ${x.dup?"disabled":""}>
+      <div><b>${fmtDate(x.l.d)}</b>${x.dup?` <span class="tag">schon in der Akte</span>`:""}
+      <ul>${x.items.length?x.items.map(it=>`<li>${esc(it.name)}: ${esc(fmtItem(it))}</li>`).join(""):"<li>keine Übung abgehakt</li>"}</ul>
+      <span class="meta">${[x.l.b!==""&&x.l.b!=null?`Anstrengung ${esc(x.l.b)}/10`:"", x.l.z!==""&&x.l.z!=null?`Schmerz ${esc(x.l.z)}/10`:"", x.l.n?`„${esc(x.l.n)}“`:""].filter(Boolean).join(" · ")}</span></div></label>`).join("")}
+    <button type="button" class="btn primary big-inline" id="homeSave" ${n?"":"disabled"}>${n} Training${n===1?"":"s"} in die Akte übernehmen</button>
+  </div>`;
+}
+async function saveHome(){
+  const q=S.qrModal, p=S.patients.find(x=>x.id===q?.pid); if(!p) return;
+  const add=q.list.filter((x,i)=>q.pick[i]&&!x.dup).map(x=>({id:"s-"+uid(), date:x.l.d, at:new Date().toISOString(), by:(S.me?.kuerzel||"")+" · Heimtraining", items:x.items, rpe:x.l.b??"", nrs:x.l.z??"", note:String(x.l.n||"").slice(0,300), src:"heim", hid:x.l.i}));
+  if(!add.length){ closeModal(); return; }
+  const sessions=(p.sessions||[]).concat(add).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+  try{ await S.db.collection("patients").doc(p.id).update({sessions, log:withLog(p.log,`${add.length} Heimtraining${add.length>1?"s":""} nachgetragen (${add.map(a=>fmtDate(a.date)).join(", ")})`), updatedAt:new Date().toISOString()});
+    p.sessions=sessions; closeModal(); renderMain(); toast(`${add.length} Heimtraining${add.length>1?"s":""} bei ${p.nachname||p.nr} nachgetragen.`); }
+  catch(e){ toast("Speichern hat nicht geklappt."); }
+}
 function closeModal(){ stopScan(); S.qrModal=null; const m=$("modal"); if(m){ m.hidden=true; m.innerHTML=""; } }
 function renderModal(){
   const m=$("modal"), q=S.qrModal; if(!m) return; if(!q){ m.hidden=true; m.innerHTML=""; return; }
   m.hidden=false;
+  if(q.mode==="home"){ renderHomeModal(m,q); return; }
+  if(q.mode==="show" && q.home){ const qr=qrcode(0,"L"); qr.addData(q.url,"Byte"); qr.make();
+    m.innerHTML=`<div class="modal-box" role="dialog" aria-label="Heimprogramm für ${esc(q.name)}">
+      <div class="card-head"><h2>Heimprogramm für ${esc(q.name)}</h2><button type="button" class="btn" id="qrClose">Schließen</button></div>
+      <div class="qr-big">${qr.createSvgTag({cellSize:6, margin:4, scalable:true})}</div>
+      <ol class="qr-steps"><li>Patient scannt den Code einmal und legt die Seite auf den Startbildschirm (Browser-Menü → „Zum Startbildschirm“).</li><li>Er trainiert damit so oft wie vereinbart, zu Hause oder hier ohne Therapeut. Jedes Training bleibt auf seinem Handy gespeichert.</li><li>Beim nächsten Termin tippt er auf „Code für die Praxis“. Hier dann „Antwort-Code scannen“: alle Trainings werden mit Datum nachgetragen.</li></ol>
+      <p class="note">Der Code enthält keinen Namen. Ändert sich der Plan, einfach einen neuen Heimprogramm-Code erstellen.</p>
+    </div>`; return; }
   if(q.mode==="show"){ const qr=qrcode(0,"L"); qr.addData(q.url,"Byte"); qr.make();
     m.innerHTML=`<div class="modal-box" role="dialog" aria-label="QR-Code für ${esc(q.name)}">
       <div class="card-head"><h2>QR-Code für ${esc(q.name)}</h2><button type="button" class="btn" id="qrClose">Schließen</button></div>
       <div class="qr-big">${qr.createSvgTag({cellSize:6, margin:4, scalable:true})}</div>
       <ol class="qr-steps"><li>Patient scannt den Code mit der Handy-Kamera.</li><li>Er trägt seine Werte ein und tippt auf „Fertig – Code anzeigen“.</li><li>Dann hier auf „Antwort scannen“ tippen und den Code vom Handy vor die Kamera halten.</li></ol>
       <button type="button" class="btn primary big-inline" data-qrscan="1">📷 Antwort ${liveCam()?"scannen":"einlesen"}</button>
+      ${q.pid?`<button type="button" class="btn" data-qrhome="${esc(q.pid)}">🏠 Stattdessen Heimprogramm-Code (mehrfach nutzbar)</button>`:""}
       <p class="note">Auf dem Handy sind nur die Übungen, Vorgaben und der Verlauf dieses Patienten sichtbar, kein Name. Die Eingaben gehen nicht über das Internet, sondern nur über den Antwort-Code zurück auf dieses Tablet.</p>
     </div>`; return; }
   const photo=`<label class="btn ${liveCam()?"":"primary big-inline"} photo-btn">📷 Antwort-Code fotografieren<input type="file" accept="image/*" capture="environment" id="qrPhoto" hidden></label>
@@ -14857,6 +14918,7 @@ async function decodePhoto(file){
 }
 async function applyResult(txt){
   let o; try{ o=await readResult(txt); }catch(e){ toast("Code nicht lesbar. Bitte noch einmal scannen."); return false; }
+  if(o && o.t==="h") return applyHome(o);
   let slot=S.board.find(s=>s.qr&&s.qr.token===o.s);
   if(!slot){ const pp=S.patients.find(x=>x.qrPending?.token===o.s && Date.now()-Date.parse(x.qrPending.at||0)<16*3600000);
     if(pp){ slot=slotOf(pp.id); if(!slot && S.board.length<BOARD_MAX){ S.board.push({pid:pp.id, sess:null, dirty:false, savedAt:null}); slot=slotOf(pp.id); }
@@ -15237,7 +15299,7 @@ function renderPatient(){
   const secSessions = sessAll.length ? `<section class="panel card">
     <div class="card-head"><h2>Bisherige Trainings</h2><span class="muted">${sessAll.length} ${sessAll.length===1?"Einheit":"Einheiten"}</span></div>
     <div class="sess-list">${sessShown.map(s=>`<div class="sess">
-      <div class="sess-head"><b>${fmtDate(s.date)}</b><span class="meta">${[s.by?`von ${esc(s.by)}${s.src==="patient"?" (Patienteneingabe)":""}`:"", s.rpe!==""&&s.rpe!=null?`Belastung ${s.rpe}/10`:"", s.nrs!==""&&s.nrs!=null?`Schmerz ${s.nrs}/10`:""].filter(Boolean).join(" · ")}</span>
+      <div class="sess-head"><b>${fmtDate(s.date)}</b><span class="meta">${[s.by?`${s.src==="heim"?"🏠 zu Hause / ohne Therapeut, nachgetragen von "+esc(String(s.by).replace(" · Heimtraining","")):`von ${esc(s.by)}${s.src==="patient"?" (Patienteneingabe)":""}`}`:"", s.rpe!==""&&s.rpe!=null?`Belastung ${s.rpe}/10`:"", s.nrs!==""&&s.nrs!=null?`Schmerz ${s.nrs}/10`:""].filter(Boolean).join(" · ")}</span>
         <button type="button" class="btn small danger ${S.sessDelArmed===s.id?"armed":""}" data-delsess="${esc(s.id)}" ${S.canWrite?"":"disabled"}>${S.sessDelArmed===s.id?"Sicher?":"Löschen"}</button></div>
       <ul>${(s.items||[]).map(it=>`<li>${esc(it.name)}: ${esc(fmtItem(it))}</li>`).join("")}</ul>
       ${s.note?`<p>${esc(s.note)}</p>`:""}</div>`).join("")}</div>
@@ -15357,6 +15419,8 @@ document.addEventListener("click", async e=>{
       if(i<n){ startPause(pid, exId, `Pause nach Satz ${i} von ${n}`); if(c.steps?.[i]!=null){ r.kg=fmtKg(c.steps[i]); if(zugDev(ex)){ syncZug(r,p,ex); zugApplyStufe(pid,exId,r.stufe); } const kin=$(`b-${pid}-${exId}-kg`); if(kin) kin.value=r.kg; } } else { TIMERS.delete(pid+":"+exId); toast(`${ex.name}: alle ${n} Sätze geschafft`); } }
     drawTimers(); const box=$(`b-${pid}-${exId}-setchips`); if(box) box.outerHTML=setChips(p, ex, r, pid, `b-${pid}-${exId}`); return; }
   if(t.dataset.qr){ await openQr(t.dataset.qr); return; }
+  if(t.dataset.qrhome){ await openQr(t.dataset.qrhome, true); return; }
+  if(t.id==="homeSave"){ await saveHome(); return; }
   if(t.dataset.qrscan){ S.qrModal={...(S.qrModal||{}), mode:"scan"}; renderModal(); return; }
   if(t.id==="qrClose"){ closeModal(); return; }
   if(t.id==="qrPasteBtn"){ try{ const v=await navigator.clipboard.readText(); const i=$("qrPaste"); if(i) i.value=v; await pasteAnswer(v); }catch(e){ const i=$("qrPaste"); i?.focus(); const st=$("qrStatus"); if(st) st.textContent="Bitte lange in das Feld tippen und „Einfügen“ wählen, dann „Übernehmen“."; } return; }
@@ -15598,6 +15662,7 @@ document.addEventListener("input", e=>{
   if(el.id==="pinInput"){ S.pin=el.value.replace(/\D/g,"").slice(0,6); el.value=S.pin; updateDots(); if(S.pin.length===6) tryPin(); return; }
   if(el.id==="boardSearch"){ S.bq=el.value; S.bqOpen=true; const r=$("boardResults"); if(r) r.hidden=false; renderBoardResults(); return; }
   if(el.dataset.zs && S.zugEdit){ const [k,i]=el.dataset.zs.split(":"); S.zugEdit["s"+k][Number(i)]=el.value; return; }
+  if(el.dataset.homepick!=null && S.qrModal?.mode==="home"){ S.qrModal.pick[Number(el.dataset.homepick)]=el.checked; const n=S.qrModal.pick.filter(Boolean).length, b=$("homeSave"); if(b){ b.disabled=!n; b.textContent=`${n} Training${n===1?"":"s"} in die Akte übernehmen`; } return; }
   if(el.dataset.bk==="stufe"){ zugApplyStufe(el.dataset.bp, el.dataset.bx, el.value); return; }
   if(el.dataset.bk){ const sl=slotOf(el.dataset.bp), r=sl?.sess?.rows[el.dataset.bx]; if(r){ setRowVal(r, el.dataset.bk, el.value); r.touched=true; sl.dirty=true;
     if(el.dataset.bk==="sets"){ const p=S.patients.find(x=>x.id===el.dataset.bp), ex=p?.exercises?.find(x=>x.id===el.dataset.bx), box=$(`b-${el.dataset.bp}-${el.dataset.bx}-setchips`); if(ex){ const html=setChips(p,ex,r,el.dataset.bp,`b-${el.dataset.bp}-${el.dataset.bx}`); if(box) box.outerHTML=html||`<div id="b-${el.dataset.bp}-${el.dataset.bx}-setchips"></div>`; } } } return; }

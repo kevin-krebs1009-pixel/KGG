@@ -52,6 +52,7 @@ button.card{font:inherit;text-align:left;color:inherit;cursor:pointer;width:100%
 .pill.ok{background:var(--soft);color:var(--good)}
 .pill.run{background:var(--soft);color:var(--accent)}
 .pill.open{background:var(--danger-soft);color:var(--danger)}
+.home .hlist{margin:6px 0;padding-left:18px}.home .hlist li{margin:3px 0}.newtag{color:var(--warn,#9A5B00);font-weight:700}
 .info.sk svg{display:block;width:100%;height:auto;border-radius:8px;margin-top:4px}
 .info{background:var(--sunk);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
 .info span{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
@@ -2391,6 +2392,27 @@ async function decode(str){
 let D=null, st=null; const KEY=()=>"kgg-p-"+D.s;
 function save(){ try{ localStorage.setItem(KEY(), JSON.stringify(st)); }catch(e){} }
 function load(){ try{ return JSON.parse(localStorage.getItem(KEY())||"null"); }catch(e){ return null; } }
+const HKEY=()=>"kgg-hlog-"+D.s;
+function hlog(){ try{ return JSON.parse(localStorage.getItem(HKEY())||"[]"); }catch(e){ return []; } }
+function hsave(l){ try{ localStorage.setItem(HKEY(), JSON.stringify(l)); return true; }catch(e){ return false; } }
+const todayIso=()=>{ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
+const fdate=iso=>{ const [y,m,d]=String(iso).split("-"); return d?`${d}.${m}.${y}`:iso; };
+async function packAns(obj){ const raw=new TextEncoder().encode(JSON.stringify(obj)); let txt="KGG1:"+bytesToB64url(raw);
+  if("CompressionStream" in window){ try{ const cs=new CompressionStream("deflate-raw"); const buf=new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(cs)).arrayBuffer()); const z="KGG2:"+bytesToB64url(buf); if(z.length<txt.length) txt=z; }catch(e){} }
+  if(typeof D.r==="string" && /^https?:\/\/[^\s#]+$/.test(D.r)) txt=D.r+"#a="+txt; return txt; }
+function buildOut(){ return st.e.map((r,i)=>{ const x=D.x[i];
+    if(x.t!=="k") return [i, r.state==="fertig"?1:0, r.c||{}];
+    const kgs=r.sets.map(s=>num(s.kg)).filter(v=>!isNaN(v)), reps=r.sets.map(s=>String(s.reps||"").trim()).filter(Boolean);
+    const allSame=reps.length && reps.every(v=>v===reps[0]);
+    return [i, r.sets.length?1:0, kgs.length?fk(Math.max(...kgs)):"", r.sets.length?String(r.sets.length):"", allSame?reps[0]:reps.join("/")]; }); }
+function valsRows(e){ return e.map(e=>{ const x=D.x[e[0]]; if(!x) return "";
+    const val = x.t!=="k" ? Object.entries(e[2]||{}).filter(([k,v])=>String(v).trim()).map(([k,v])=>`${esc(k)} ${esc(v)}`).join(", ") : (e[1]?`${e[2]?esc(wu(x,e[2]))+" · ":""}${e[3]} Sätze${e[4]?" · "+esc(e[4])+" Wdh.":""}`:"");
+    return `<tr><td>${esc(x.n)}</td><td>${e[1]?(val||"erledigt"):"ausgelassen"}</td></tr>`; }).join(""); }
+function homeBox(){ const l=hlog(), open=l.filter(x=>!x.sent);
+  return `<section class="card home"><h2>Meine Trainings</h2>
+    ${l.length?`<ul class="hlist">${l.slice(-8).reverse().map(x=>`<li><b>${fdate(x.d)}</b> · ${x.e.filter(e=>e[1]).length} von ${x.e.length} Übungen${x.sent?" · ✓ in der Praxis":" · <span class=\"newtag\">noch nicht übertragen</span>"}</li>`).join("")}</ul>`:`<p class="sub">Noch kein Training gespeichert.</p>`}
+    ${open.length?`<button class="btn" type="button" id="homeCode">Code für die Praxis anzeigen (${open.length} Training${open.length>1?"s":""})</button>`:""}
+    <p class="hint">Tipp: Diese Seite über das Browser-Menü „Zum Startbildschirm hinzufügen“. Dann ist Ihr Programm immer mit einem Tipp da.</p></section>`; }
 function spark(h, m){
   const pts=(h||[]).filter(x=>x[1]!=null), mp=(m||[]).filter(x=>x[1]!=null);
   if(pts.length+mp.length<2) return "";
@@ -2796,15 +2818,16 @@ function renderList(){
       ${x.t==="k"?`<div class="meta">${x.g?`<b>${esc(wu(x,x.g))}</b>${x.z?" ("+seilT(x)+")":""} · `:""}${esc(x.r||"")}</div>`:`<div class="meta">Ausdauer</div>`}
       ${sp||pt?`<div class="prog">${sp}<span>${pt}</span></div>`:""}
     </button>`; }).join("");
-  $("#app").innerHTML=`<header><h1>Mein KGG-Training</h1><p class="sub">${esc(D.pr||"")} · ${dd(D.d.slice(5))}${D.d.slice(0,4)}</p></header>
-    <p class="sub">Wählen Sie eine Übung aus. Sie sehen dann, wie das Gerät eingestellt wird und wie die Übung geht. ${done} von ${D.x.length} Übungen erledigt.</p>
+  $("#app").innerHTML=`<header><h1>${D.hm?"Mein Heimprogramm":"Mein KGG-Training"}</h1><p class="sub">${esc(D.pr||"")} · ${D.hm?"Plan vom ":""}${dd(D.d.slice(5))}${D.d.slice(0,4)}</p></header>
+    ${D.hm?homeBox():""}
+    <p class="sub">${D.hm?`<b>Training heute (${fdate(todayIso())}).</b> `:""}Wählen Sie eine Übung aus. Sie sehen dann, wie das Gerät eingestellt wird und wie die Übung geht. ${done} von ${D.x.length} Übungen erledigt.</p>
     ${rows}
     <section class="card"><h2>Wie war es heute?</h2>
       <div class="two"><label>Anstrengung 0–10<select data-f="b">${sc(st.b)}</select></label><label>Schmerz 0–10<select data-f="z">${sc(st.z)}</select></label></div>
       <label>Bemerkung (freiwillig)<textarea data-f="n" placeholder="z. B. Knie hat leicht gezogen">${esc(st.n)}</textarea></label>
     </section>
-    <button class="btn" type="button" id="done">Training beenden – Code anzeigen</button>
-    <p class="sub">Ihre Eingaben werden nicht ins Internet gesendet. Sie bleiben auf diesem Handy, bis der Code gescannt wird.</p>`;
+    <button class="btn" type="button" id="done">${D.hm?"Training beenden und speichern":"Training beenden – Code anzeigen"}</button>
+    <p class="sub">Ihre Eingaben werden nicht ins Internet gesendet. Sie bleiben auf diesem Handy, bis der Code ${D.hm?"in der Praxis ":""}gescannt wird.</p>`;
 }
 function info(x){ const a=ausf(x), sk=sketch(x);
   return `${sk?`<div class="info sk"><span>Bewegung: 1 Start → 2 Ende</span>${sk}</div>`:""}
@@ -2844,11 +2867,7 @@ function finishEx(i){ st.e[i].state="fertig"; st.view=null; st.pause=null; save(
   setTimeout(()=>{ window.scrollTo(0,0); render(); }, 1400); }
 async function renderQR(){
   clearInterval(tick);
-  const out={v:1,s:D.s,e:st.e.map((r,i)=>{ const x=D.x[i];
-    if(x.t!=="k") return [i, r.state==="fertig"?1:0, r.c||{}];
-    const kgs=r.sets.map(s=>num(s.kg)).filter(v=>!isNaN(v)), reps=r.sets.map(s=>String(s.reps||"").trim()).filter(Boolean);
-    const allSame=reps.length && reps.every(v=>v===reps[0]);
-    return [i, r.sets.length?1:0, kgs.length?fk(Math.max(...kgs)):"", r.sets.length?String(r.sets.length):"", allSame?reps[0]:reps.join("/")]; }),b:st.b,z:st.z,n:(st.n||"").slice(0,300)};
+  const out={v:1,s:D.s,e:buildOut(),b:st.b,z:st.z,n:(st.n||"").slice(0,300)};
   const raw=new TextEncoder().encode(JSON.stringify(out)); let txt="KGG1:"+bytesToB64url(raw);
   if("CompressionStream" in window){ try{ const cs=new CompressionStream("deflate-raw"); const buf=new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(cs)).arrayBuffer()); const z="KGG2:"+bytesToB64url(buf); if(z.length<txt.length) txt=z; }catch(e){} }
   if(typeof D.r==="string" && /^https?:\/\/[^\s#]+$/.test(D.r)) txt=D.r+"#a="+txt;
@@ -2868,6 +2887,30 @@ async function renderQR(){
     <button class="btn sec" type="button" id="back">Zurück</button>`;
   try{ if("wakeLock" in navigator) navigator.wakeLock.request("screen").catch(()=>{}); }catch(e){}
 }
+function homeSaveTraining(){
+  const entry={i:Math.random().toString(36).slice(2,10), d:todayIso(), e:buildOut(), b:st.b, z:st.z, n:(st.n||"").slice(0,300)};
+  const l=hlog(); l.push(entry); if(!hsave(l.slice(-60))){ $("#app").insertAdjacentHTML("afterbegin",`<div class="card err">Speichern auf dem Handy nicht möglich (privater Modus?). Bitte Code direkt in der Praxis zeigen.</div>`); return; }
+  st={e:D.x.map(initRow),b:"",z:"",n:"",view:null,pause:null}; save();
+  $("#app").innerHTML=`<header><h1>Gespeichert ✓</h1></header>
+    <p class="big">Ihr Training vom ${fdate(entry.d)} ist auf diesem Handy gespeichert.</p>
+    <p class="sub">Beim nächsten Termin in der Praxis tippen Sie auf „Code für die Praxis anzeigen“. Dann werden alle Trainings in Ihre Akte übernommen.</p>
+    <table class="vals"><tbody>${valsRows(entry.e)}</tbody></table>
+    <button class="btn" type="button" id="homeCode">Code für die Praxis anzeigen</button>
+    <button class="btn sec" type="button" id="back">Zur Übersicht</button>`; window.scrollTo(0,0); }
+async function homeCodeScreen(){
+  const open=hlog().filter(x=>!x.sent); if(!open.length){ render(); return; }
+  let take=open.slice(), txt="";
+  for(;;){ txt=await packAns({v:1,t:"h",s:D.s,l:take.map(x=>({i:x.i,d:x.d,e:x.e,b:x.b,z:x.z,n:x.n}))}); if(txt.length<=1800||take.length===1) break; take=take.slice(0,-1); }
+  st.hsent=take.map(x=>x.i); save();
+  const q=qrcode(0,"L"); q.addData(txt,"Byte"); q.make();
+  $("#app").innerHTML=`<header><h1>Code für die Praxis</h1></header>
+    <p class="big">${take.length} Training${take.length>1?"s":""} (${take.map(x=>fdate(x.d)).join(", ")}). Bitte am Tablet einlesen lassen.</p>
+    ${take.length<open.length?`<p class="warn">Es passen nicht alle Trainings in einen Code. Nach dem Einlesen „Wurde eingelesen“ tippen, dann kommt der nächste Code.</p>`:""}
+    <div class="qr" id="ansQr">${q.createSvgTag({cellSize:8,margin:4,scalable:true})}</div>
+    <p class="hint">Tipp: Bildschirm ganz hell stellen und das Handy ruhig ca. 20–30 cm vor die Tablet-Kamera halten.</p>
+    <button class="btn" type="button" id="homeSent">Wurde in der Praxis eingelesen ✓</button>
+    <button class="btn sec" type="button" id="back">Zurück</button>`;
+  window.scrollTo(0,0); try{ if("wakeLock" in navigator) navigator.wakeLock.request("screen").catch(()=>{}); }catch(e){} }
 function alertMax(i){ const x=D.x[i]; const w=document.createElement("div"); w.className="warn"; w.textContent=`Mehr als ${wu(x,fk(x.c))} ist für Sie im Moment nicht erlaubt.`; document.querySelector(".setrow.cur")?.appendChild(w); }
 document.addEventListener("input",e=>{ const f=e.target.dataset.f; if(!f||!st) return;
   if(f==="b"||f==="z"||f==="n"){ st[f]=e.target.value; save(); return; }
@@ -2885,7 +2928,9 @@ document.addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b
     if(x.ps>0){ st.pause={i, end:Date.now()+x.ps*1000}; } save(); window.scrollTo(0,0); render(); return; }
   if(b.dataset.cfin!=null){ finishEx(Number(b.dataset.cfin)); return; }
   if(b.dataset.skip!=null){ const i=Number(b.dataset.skip); st.e[i].state="skip"; st.view=null; st.pause=null; save(); window.scrollTo(0,0); render(); return; }
-  if(b.id==="done"){ const open=st.e.filter(r=>r.state==="offen").length; if(open && !b.dataset.sure){ b.dataset.sure="1"; b.textContent=`Noch ${open} Übung${open>1?"en":""} offen – trotzdem beenden?`; return; } renderQR().then(()=>window.scrollTo(0,0)); return; }
+  if(b.id==="done"){ const open=st.e.filter(r=>r.state==="offen").length; if(open && !b.dataset.sure){ b.dataset.sure="1"; b.textContent=`Noch ${open} Übung${open>1?"en":""} offen – trotzdem beenden?`; return; } if(D.hm){ homeSaveTraining(); return; } renderQR().then(()=>window.scrollTo(0,0)); return; }
+  if(b.id==="homeCode"){ homeCodeScreen(); return; }
+  if(b.id==="homeSent"){ const ids=st.hsent||[]; hsave(hlog().map(x=>ids.includes(x.i)?{...x, sent:true}:x)); st.hsent=null; save(); if(hlog().some(x=>!x.sent)) homeCodeScreen(); else { render(); window.scrollTo(0,0); } return; }
   if(b.id==="back"){ render(); return; } });
 (async()=>{
   try{
