@@ -185,6 +185,9 @@ td.grp{background:var(--sunk);font-family:var(--f-display);font-weight:600;color
 .scan-frame{position:absolute;inset:15%;border:4px solid rgba(255,255,255,.85);border-radius:16px;box-shadow:0 0 0 2000px rgba(0,0,0,.25)}
 .from-pt{background:var(--warn-soft);color:var(--ink);border:2px solid var(--warn);border-radius:8px;padding:8px 10px;font-size:14px}
 .qr-wait{background:var(--sunk);border-radius:8px;padding:8px 10px;font-size:13.5px;color:var(--muted)}
+.hand-banner{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--accent-soft);border-radius:10px;padding:10px 12px;margin:0 0 12px}.hand-banner.new{border:2px solid var(--accent)}
+.hand-bar{background:var(--accent-soft);border:2px solid var(--accent);border-radius:12px;padding:10px 12px;margin:0 0 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pcode{font:700 30px/1.2 var(--f-display);letter-spacing:.12em;text-align:center;background:var(--sunk);border-radius:10px;padding:12px;margin:10px 0}
 .home-sess{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;text-transform:none;letter-spacing:0;font-weight:400;color:var(--ink)}.home-sess input{width:22px;height:22px;margin-top:2px;flex:none}.home-sess ul{margin:4px 0;padding-left:18px}.home-sess.dup{opacity:.6}
 .paste-box{border:1px solid var(--line);border-radius:10px;padding:10px 12px}.paste-box summary{cursor:pointer}
 .photo-btn{flex-direction:row;justify-content:center;text-transform:none;letter-spacing:normal;font-size:16px;color:inherit;cursor:pointer}
@@ -14094,6 +14097,66 @@ async function hashPin(salt,pin){
 function kmode(){ const m=window.KGG_MODE; return m==="local"||m==="server"?m:(m?"pending":"claude"); }
 function lastBackup(){ try{ return localStorage.getItem("kgg-last-backup"); }catch(e){ return null; } }
 function logE(action){ return {at:new Date().toISOString(), by:S.me?.kuerzel||"?", sid:S.me?.id||null, uid:S.uid||null, action}; }
+/* ---- Patienten an Kolleg*innen übergeben / auf ein anderes Gerät übertragen ---- */
+function myHandovers(){ const me=S.me?.name; if(!me) return []; return S.patients.filter(p=>p.uebergabe && p.uebergabe.to===me && !p.uebergabe.seen); }
+function handoverBanner(p){ const u=p?.uebergabe; if(!u) return "";
+  const mine=S.me?.name===u.to && !u.seen;
+  return `<div class="hand-banner ${mine?"new":""}" role="status"><span><b>${mine?"An dich übergeben":"Übergeben"}</b> von ${esc(u.from)} an ${esc(u.to)} am ${fmtDate(String(u.at).slice(0,10))}${u.note?`: „${esc(u.note)}“`:""}</span>${mine?`<button class="btn small" type="button" data-handseen="${esc(p.id)}">Gelesen</button>`:""}</div>`; }
+function handoverCard(p){ if(S.isNew) return ""; const others=S.staff.filter(x=>x.name!==S.me?.name);
+  return `<section class="panel card"><div class="card-head"><h2>Patient übergeben / übertragen</h2></div>
+    <div class="grid">
+      <label>An Kollegin / Kollegen<select id="handTo"><option value="">– bitte wählen –</option>${others.map(x=>`<option ${p.therapeut===x.name?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>
+      <label class="wide">Übergabe-Notiz (optional)<textarea id="handNote" placeholder="z. B. Knie links noch schonen, nächster 1RM-Test am Freitag"></textarea></label>
+    </div>
+    <div class="bar"><button class="btn primary" type="button" id="handBtn" ${others.length?"":"disabled"}>Übergeben</button>
+      <button class="btn" type="button" id="pExportBtn">Als Datei auf ein anderes Gerät übertragen</button></div>
+    <p class="note">„Übergeben“ macht die Kollegin / den Kollegen zur zuständigen Therapeut*in. Sie sieht den Patienten mit deiner Notiz oben auf der Trainingsfläche. Nutzt ihr verschiedene Geräte (z. B. eigene Tablets), überträgst du den Patienten als verschlüsselte Datei: Die Kollegin braucht dazu den Code, den die App anzeigt.</p>
+  </section>`; }
+async function doHandover(){
+  const p=S.draft; if(!p||S.isNew) return; const to=$("handTo")?.value, note=($("handNote")?.value||"").trim().slice(0,400);
+  if(!to){ toast("Bitte eine Kollegin / einen Kollegen wählen."); return; }
+  const u={from:S.me?.name||"", fromK:S.me?.kuerzel||"", to, at:new Date().toISOString(), note, seen:false};
+  try{ await S.db.collection("patients").doc(p.id).update({therapeut:to, uebergabe:u, log:withLog(p.log,`An ${to} übergeben${note?": "+note:""}`), updatedAt:new Date().toISOString()});
+    p.therapeut=to; p.uebergabe=u; const b=S.patients.find(x=>x.id===p.id); if(b){ b.therapeut=to; b.uebergabe=u; } toast(`${p.nachname||p.nr} an ${to} übergeben.`); renderMain(); }
+  catch(e){ toast("Übergeben hat nicht geklappt."); } }
+async function markHandSeen(pid){ const p=S.patients.find(x=>x.id===pid); if(!p?.uebergabe) return; const u={...p.uebergabe, seen:true, seenAt:new Date().toISOString()};
+  try{ await S.db.collection("patients").doc(pid).update({uebergabe:u, updatedAt:new Date().toISOString()}); p.uebergabe=u; if(S.draft?.id===pid) S.draft.uebergabe=u; renderMain(); }catch(e){} }
+/* verschlüsselte Patientendatei (AES-GCM, Schlüssel aus einem 8-stelligen Code) */
+const CODE_ABC="ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+function newCode(){ const r=crypto.getRandomValues(new Uint8Array(8)); return Array.from(r,v=>CODE_ABC[v%CODE_ABC.length]).join("").replace(/^(.{4})/,"$1-"); }
+const b64e=u=>{ let s=""; for(const x of u) s+=String.fromCharCode(x); return btoa(s); }, b64d=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function codeKey(code, salt){ const base=await crypto.subtle.importKey("raw", new TextEncoder().encode(code.replace(/[^A-Z0-9]/gi,"").toUpperCase()), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2", salt, iterations:200000, hash:"SHA-256"}, base, {name:"AES-GCM", length:256}, false, ["encrypt","decrypt"]); }
+async function exportPatient(){
+  const p=S.draft; if(!p||S.isNew) return; if(!S.downloads){ toast("Download ist in dieser Ansicht nicht verfügbar."); return; }
+  const src=S.patients.find(x=>x.id===p.id)||p, data={...src}; delete data.qrPending; delete data.homeKeys;
+  const plain=JSON.stringify({app:"KGG Patient", v:1, id:p.id, patient:data, from:S.me?.name||"", at:new Date().toISOString()});
+  let file, code=null;
+  if(window.crypto?.subtle){ code=newCode(); const salt=crypto.getRandomValues(new Uint8Array(16)), iv=crypto.getRandomValues(new Uint8Array(12)), key=await codeKey(code,salt);
+    const ct=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM", iv}, key, new TextEncoder().encode(plain)));
+    file=JSON.stringify({app:"KGG Patient", enc:"AES-GCM/PBKDF2", salt:b64e(salt), iv:b64e(iv), data:b64e(ct)}); }
+  else file=plain;
+  try{ await S.downloads.save({filename:`KGG-Patient_${(p.nr||"ohneNr").replace(/[^\w-]/g,"")}_${today()}.json`, data:file});
+    await S.db.collection("patients").doc(p.id).update({log:withLog(src.log,"Als Datei für ein anderes Gerät exportiert"), updatedAt:new Date().toISOString()}).catch(()=>{});
+    S.qrModal={mode:"pcode", code, name:p.nachname||p.nr}; renderModal(); }
+  catch(e){ if(e?.code!=="declined") toast("Export hat nicht geklappt."); } }
+function readPatientFile(file){ const r=new FileReader(); r.onload=()=>{ try{ const d=JSON.parse(r.result); if(d.app!=="KGG Patient") throw 0; S.qrModal={mode:"pimport", file:d}; renderModal(); setTimeout(()=>$("pCode")?.focus(),50); }catch(e){ toast("Das ist keine KGG-Patientendatei."); } }; r.readAsText(file); }
+function mergeById(a,b){ const m=new Map(); for(const x of [...(a||[]),...(b||[])]) if(x&&x.id) m.set(x.id,{...(m.get(x.id)||{}),...x}); return [...m.values()]; }
+async function importPatientFile(){
+  const q=S.qrModal, d=q?.file; if(!d) return; const st=$("qrStatus"); let obj;
+  try{ if(d.enc){ const code=($("pCode")?.value||"").trim(); if(!code){ if(st) st.textContent="Bitte den Code eingeben."; return; }
+      const key=await codeKey(code, b64d(d.salt)); const pt=await crypto.subtle.decrypt({name:"AES-GCM", iv:b64d(d.iv)}, key, b64d(d.data)); obj=JSON.parse(new TextDecoder().decode(pt)); }
+    else obj=d; }
+  catch(e){ if(st) st.textContent="Der Code passt nicht zu dieser Datei."; return; }
+  const inc=obj.patient; if(!inc||!obj.id){ if(st) st.textContent="Die Datei ist beschädigt."; return; }
+  const cur=S.patients.find(x=>x.id===obj.id); let body, msg;
+  if(cur){ const newer=String(inc.updatedAt||"")>String(cur.updatedAt||"");
+    body={...(newer?inc:cur), sessions:mergeById(cur.sessions,inc.sessions).sort((a,b)=>String(a.date).localeCompare(String(b.date))), tests:mergeById(cur.tests,inc.tests), ki:mergeById(cur.ki,inc.ki)};
+    msg=`Patient ${inc.nachname||inc.nr} aktualisiert (Trainings und Tests zusammengeführt).`; }
+  else { body={...inc}; msg=`Patient ${inc.nachname||inc.nr} übernommen.`; }
+  body.therapeut=S.me?.name||body.therapeut; body.uebergabe={from:obj.from||"", to:S.me?.name||"", at:obj.at||new Date().toISOString(), note:"per Datei übertragen", seen:true};
+  body.log=withLog([...(cur?.log||[]), ...(inc.log||[])].slice(-280), `Per Datei übernommen von ${obj.from||"?"}`); body.updatedAt=new Date().toISOString();
+  try{ await S.db.collection("patients").doc(obj.id).set(body); closeModal(); toast(msg); renderMain(); }catch(e){ if(st) st.textContent="Speichern hat nicht geklappt."; } }
 function withLog(arr, action){ return [...(arr||[]), logE(action)].slice(-300); }
 function fmtDT(iso){ if(!iso) return ""; const d=new Date(iso); return d.toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit",year:"2-digit"})+" "+d.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"}); }
 function renderDatalist(){ document.getElementById("catalog").innerHTML=catalogAll().map(c=>`<option value="${esc(c.name)}"></option>`).join(""); }
@@ -14440,6 +14503,10 @@ function renderPraxis(){
     <div class="bar"><button class="btn primary" type="button" id="setPtSave" ${S.canWrite?"":"disabled"}>Speichern</button><button class="btn" type="button" id="setPtTest">Formular testen</button></div>
     <p class="note">Hier steht, wo die Patienten das Formular öffnen. Leer lassen = ${kmode()==="claude"?"Claude-Formular „Mein KGG-Training“ (muss mit „Jeder mit dem Link“ geteilt sein)":"Formular, das bei dieser App mitgeliefert wird"}. Wenn ihr die Datei „patient.html“ selbst online stellt (z. B. GitHub Pages oder Netlify), hier deren Adresse eintragen. Patienten brauchen dann kein Claude-Konto. Das Formular selbst enthält keine Daten.</p>
   </section>`:""}
+  <section class="panel card"><h2>Patient von Kollegin / Kollegen übernehmen</h2>
+    <p class="note">Hat dir jemand einen Patienten als Datei von einem anderen Gerät geschickt? Datei wählen und den Code eingeben, den die App beim Export angezeigt hat.</p>
+    <label class="btn" style="flex-direction:row;text-transform:none;letter-spacing:normal;font-size:15px;color:var(--ink)">Patientendatei wählen<input type="file" id="pImportFile" accept=".json,application/json" hidden></label>
+  </section>
   ${zugSettingsHtml()}
   <section class="panel card">
     <h2>Datensicherung</h2>
@@ -14624,7 +14691,8 @@ function renderBoard(){
   const lb=lastBackup(), lbDays=lb?Math.floor((Date.now()-new Date(lb).getTime())/86400000):null;
   const backupWarn = kmode()==="local" && S.patients.length && (lbDays==null||lbDays>=7) ? `<div class="banner" style="margin-bottom:12px">${lb?`Letzte Datensicherung vor ${lbDays} Tagen.`:"Es gibt noch keine Datensicherung."} Die Daten liegen nur auf diesem Gerät. <button class="btn small" type="button" id="exportBtn">Jetzt sichern</button></div>` : "";
   const scanBar = qrEnabled() && (S.board.some(s=>s.qr) || S.patients.some(x=>x.qrPending?.token && Date.now()-Date.parse(x.qrPending.at||0)<16*3600000)) ? `<div class="board-tools"><button type="button" class="btn primary" data-qrscan="1">📷 Antwort-Code eines Patienten scannen</button></div>` : qrEnabled() && S.patients.some(x=>(x.homeKeys||[]).length) ? `<div class="board-tools"><button type="button" class="btn" data-qrscan="1">🏠 Heimtraining einlesen</button></div>` : "";
-  return `${backupWarn}${scanBar}${search}
+  const mh=myHandovers(); const handBar = mh.length ? `<div class="hand-bar"><b>An dich übergeben:</b> ${mh.map(p=>`<button type="button" class="btn small" data-openplan="${esc(p.id)}">${esc(p.nachname||p.nr)}${p.uebergabe.note?" – "+esc(p.uebergabe.note.slice(0,40)):""}</button>`).join(" ")}</div>` : "";
+  return `${backupWarn}${handBar}${scanBar}${search}
     <div class="board">${cols}${empty}</div>`;
 }
 function renderBoardResults(){
@@ -14832,6 +14900,14 @@ function renderModal(){
   const m=$("modal"), q=S.qrModal; if(!m) return; if(!q){ m.hidden=true; m.innerHTML=""; return; }
   m.hidden=false;
   if(q.mode==="home"){ renderHomeModal(m,q); return; }
+  if(q.mode==="pcode"){ m.innerHTML=`<div class="modal-box" role="dialog" aria-label="Patient übertragen"><div class="card-head"><h2>Datei gespeichert</h2><button type="button" class="btn" id="qrClose">Fertig</button></div>
+      ${q.code?`<p>Die Datei für <b>${esc(q.name)}</b> ist verschlüsselt. Die Kollegin / der Kollege braucht zum Öffnen diesen Code:</p><p class="pcode">${esc(q.code)}</p>
+      <ol class="qr-steps"><li>Datei auf das andere Gerät bringen (z. B. direkt per Teilen / USB / Praxis-Laufwerk).</li><li>Dort unter „Praxis &amp; Datenschutz“ → „Patient von Kollegin übernehmen“ die Datei wählen.</li><li>Code eingeben. Code bitte <b>getrennt</b> von der Datei mitteilen, am besten mündlich.</li></ol>`:`<p class="zwarn">Auf diesem Gerät ist keine Verschlüsselung möglich (keine sichere Verbindung). Die Datei bitte nur direkt übergeben, nicht per Mail oder Messenger.</p>`}
+    </div>`; return; }
+  if(q.mode==="pimport"){ m.innerHTML=`<div class="modal-box" role="dialog" aria-label="Patient übernehmen"><div class="card-head"><h2>Patient übernehmen</h2><button type="button" class="btn" id="qrClose">Abbrechen</button></div>
+      ${q.file.enc?`<label>Code von der Kollegin / dem Kollegen<input id="pCode" autocomplete="off" autocapitalize="characters" placeholder="z. B. K7P2-M9QX"></label>`:`<p class="note">Diese Datei ist nicht verschlüsselt.</p>`}
+      <button type="button" class="btn primary big-inline" id="pImportOk">Übernehmen</button><p class="note" id="qrStatus"></p>
+      <p class="note">Gibt es den Patienten hier schon, werden Trainings und Tests zusammengeführt. Nichts wird doppelt angelegt.</p></div>`; return; }
   if(q.mode==="show" && q.home){ const qr=qrcode(0,"L"); qr.addData(q.url,"Byte"); qr.make();
     m.innerHTML=`<div class="modal-box" role="dialog" aria-label="Heimprogramm für ${esc(q.name)}">
       <div class="card-head"><h2>Heimprogramm für ${esc(q.name)}</h2><button type="button" class="btn" id="qrClose">Schließen</button></div>
@@ -15209,6 +15285,7 @@ function renderPatient(){
     <h2>Kontraindikationen</h2>
     ${kiEditor(p.ki||[], "d")}
   </section>
+  ${handoverCard(p)}
 
   ${S.isNew?`<div class="bar"><button class="btn primary" type="button" data-tab="plan">Weiter: Trainingsplan anlegen</button></div>`:""}`;
   const secPlan=`
@@ -15343,7 +15420,7 @@ function renderPatient(){
         <button class="btn" type="button" id="pdfBtn" ${named.length?"":"disabled"}>Plan als PDF</button>
       </div>
     </div>
-    ${secBanner}
+    ${handoverBanner(p)}${secBanner}
     <nav class="tabs" role="tablist" aria-label="Bereiche des Patienten">${tabs.map(([id,l])=>`<button type="button" class="tab" role="tab" data-tab="${id}" aria-selected="${S.tab===id}">${l}</button>`).join("")}</nav>
     ${content}`;
 }
@@ -15425,6 +15502,10 @@ document.addEventListener("click", async e=>{
   if(t.dataset.qr){ await openQr(t.dataset.qr); return; }
   if(t.dataset.qrhome){ await openQr(t.dataset.qrhome, true); return; }
   if(t.id==="homeSave"){ await saveHome(); return; }
+  if(t.id==="handBtn"){ await doHandover(); return; }
+  if(t.id==="pExportBtn"){ await exportPatient(); return; }
+  if(t.id==="pImportOk"){ await importPatientFile(); return; }
+  if(t.dataset.handseen){ await markHandSeen(t.dataset.handseen); return; }
   if(t.dataset.qrscan){ S.qrModal={...(S.qrModal||{}), mode:"scan"}; renderModal(); return; }
   if(t.id==="qrClose"){ closeModal(); return; }
   if(t.id==="qrPasteBtn"){ try{ const v=await navigator.clipboard.readText(); const i=$("qrPaste"); if(i) i.value=v; await pasteAnswer(v); }catch(e){ const i=$("qrPaste"); i?.focus(); const st=$("qrStatus"); if(st) st.textContent="Bitte lange in das Feld tippen und „Einfügen“ wählen, dann „Übernehmen“."; } return; }
@@ -15726,6 +15807,7 @@ document.addEventListener("change", e=>{
   if(el.dataset.bdone){ const sl=slotOf(el.dataset.bp), r=sl?.sess?.rows[el.dataset.bdone]; if(r){ r.done=el.checked; r.touched=true; sl.dirty=true; $(`b-${el.dataset.bp}-${el.dataset.bdone}-box`)?.classList.toggle("skipped",!el.checked); } }
   if(el.id==="qrPhoto" && el.files?.[0]){ decodePhoto(el.files[0]); el.value=""; }
   if(el.id==="importFile" && el.files?.[0]){ readImport(el.files[0]); }
+  if(el.id==="pImportFile" && el.files?.[0]){ readPatientFile(el.files[0]); el.value=""; }
   if(el.dataset.ki && el.tagName==="SELECT"){ setTimeout(()=>renderMain(),0); }
   if(el.id==="wzGoal" && el.value && S.wiz){ S.wiz.exs.forEach(x=>{ if(el.value==="p11"||!isCardio(x)) x.phase=el.value; }); renderMain(); }
   if(el.id==="wzTpl" && el.value && S.wiz){ const t=S.templates.find(x=>x.id===el.value); if(t){ const keep=S.wiz.exs.filter(x=>(x.name||"").trim()); S.wiz.exs=keep.concat((t.exercises||[]).map(x=>({id:uid(), name:x.name||"", setting:x.setting||"", phase:x.phase||"p2", kg:"", reps:"", pct:""}))); renderMain(); toast(`Vorlage „${t.name}“ übernommen`); } }
